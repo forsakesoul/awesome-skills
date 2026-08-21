@@ -111,15 +111,15 @@ cp "<skill-dir>/config.example.json" "<skill-dir>/config.json"
 - **<工作类别2>**：<同上>。若一类较复杂，可在类别下再用 `-` 展开多条子项，每条带哈希。
 - **<工作类别3>**：<同上>。
 
-### <跨仓库同步工作标题>（如 AI 协作文档三仓统一重构 / project-a + project-b + project-c / feature/rule）
+### <跨仓库同步工作标题>（如协作文档三仓统一重构 / project-a + project-b + project-c / feature/rule）
 
 - **<子项>**：<总结>（`h1` / `h2` / `h3`，N 仓同步）。
-- **MR 创建**：project-a [!49](https://gitlab.xxx/-/merge_requests/49) → master，……。
+- **MR 创建**：project-a [!49](https://gitlab.example/-/merge_requests/49) → master，……。
 
 ### 已合入 master / main（可选，按天汇总交叉仓库合入）
 
 - project-a：`feature/rule` → `master`（`4c789d4`，08:43）。
-- central-operations-platform：`codex/xxx` → `main`（`b5a0b9e` merge），MR !9 合入。
+- project-b：`codex/xxx` → `main`（`b5a0b9e` merge），MR !9 合入。
 
 ### 分支状态（强烈建议保留）
 
@@ -135,7 +135,7 @@ cp "<skill-dir>/config.example.json" "<skill-dir>/config.json"
 - [PROJ-101 示例需求](url) — project-a `feature/example`（`d8d9429c` / `99868edb`）
 
 #### 技术设计
-- [PROJ-102 示例需求](url) — project-b `feature/example`（24ee8b8 设计透镜文档）
+- [PROJ-102 示例需求](url) — project-b `feature/example`（24ee8b8 设计文档）
 
 #### 开发中
 - [#123 示例需求](url) — project-a `release/example`（`fd56d0fd` / `4d8ec0ff`）+ project-b `feature/example`（`...`）
@@ -164,7 +164,7 @@ cp "<skill-dir>/config.example.json" "<skill-dir>/config.json"
 提交 **N** 个（实质 X + merge Y）｜ 改动 **+N / −N** ｜ N 个仓库
 
 > 若当天跨多条主线，在数据概览后用 1-2 句点明主线，例如：
-> 「两条主线：AI 协作文档三仓统一重构；前端编码规则体系扩展。project-c 额外完成验证结论回填。」
+> 「两条主线：协作文档三仓统一重构；前端编码规则体系扩展。验证仓额外完成结论回填。」
 
 ## 小结与建议
 
@@ -233,9 +233,8 @@ cp "<skill-dir>/config.example.json" "<skill-dir>/config.json"
 | project-a | ~N | … |
 | project-b | ~N | … |
 | project-c | ~N | … |
-| ops-api | ~N | … |
-| central-operations-platform | ~N | … |
-| ai-agent-config | 0 | — |
+| project-d | ~N | … |
+| project-e | 0 | — |
 
 **一句话**：<整体概括上周三条主线与成果>
 
