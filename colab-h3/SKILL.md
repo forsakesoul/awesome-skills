@@ -5,6 +5,8 @@ description: 用 Google Colab GPU 和 Drive 中的 MiniMax H3 权重，把参考
 
 # Colab H3 图生视频
 
+本 Skill 的 Drive 缓存与模型校验流程引用自 lencx 的《ComfyUI Model Setup》。下文使用 forsakesoul 维护的 fork。[lencx 原文（固定版本）](https://gist.github.com/lencx/46cc7be77b89ea1d4667b18938b432e3/2558e87a65345ca128f2de5f83656e385b1c975f)
+
 运行器依赖 [ComfyUI Model Setup 笔记本](https://gist.github.com/forsakesoul/5b6d38a8fd1d281e547c6d1976ce23ac) 中的 Drive 和模型校验单元。在自己的 Drive 中打开该笔记本的副本。已有工作区时复用其笔记本、缓存和操作记录。可选的本机入口文件为 `~/.config/colab-h3/config.json`，可保存工作区、笔记本、缓存位置及钥匙串条目标识；凭据值留在 Colab Secrets 或用户指定的本机凭据库。用户要求准备、查看或汇总时，只做相应步骤；执行或恢复按用户授权使用计算单元。
 
 ## 准备一批素材
