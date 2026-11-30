@@ -47,6 +47,12 @@ elif args[:2] == ['agent', 'prompt']:
                 if kind == 'claude':
                     out.write(json.dumps({'type': 'user', 'timestamp': now, 'sessionId': 'session-test', 'isCompactSummary': True, 'message': {'role': 'user', 'content': 'generated summary'}}) + '\n')
                 out.write(json.dumps(event) + '\n')
+                if kind == 'claude':
+                    # Claude Code 2.1.321 records the local /compact command around the boundary; none starts a turn.
+                    for extra in [{'isMeta': True, 'message': {'role': 'user', 'content': '<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>'}},
+                                  {'message': {'role': 'user', 'content': '<command-name>/compact</command-name>\n            <command-message>compact</command-message>'}},
+                                  {'message': {'role': 'user', 'content': '<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m</local-command-stdout>'}}]:
+                        out.write(json.dumps({'type': 'user', 'timestamp': now, 'sessionId': 'session-test', **extra}) + '\n')
                 if mode == 'cancel_after_compact':
                     config['cancel_event']['timestamp'] = now
                     out.write(json.dumps(config['cancel_event']) + '\n')
@@ -152,6 +158,44 @@ class AutoCompact(unittest.TestCase):
     def calls(self):
         p = self.root / 'calls.jsonl'
         return [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []
+
+    def test_input_lock_contract_matches_nakama_golden_digests(self):
+        # Same fixed inputs and expected values as Nakama's compactgate_test.go; change both repos together.
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compact
+        cases = [
+            ({'pane_id': 'w1:p2', 'terminal_id': 'term_1', 'session': 's-1'},
+             'b06b6c79107bb0560db34fb8f15dff57ce519950acda9dd6788c2ac87aca54c3'),
+            ({'pane_id': 'w1:p2', 'terminal_id': 'term_1',
+              'session': '/Users/\u4e2d\u6587/.pi/agent/sessions/--x--/a_\U0001F600"\\\n\x7f.jsonl'},
+             '9ab706f0010274ca813c11cdd733f83be30f12139453c182db3d31f82b86cd7b'),
+        ]
+        for identity, expected in cases:
+            self.assertEqual(compact.identity_digest(identity), expected)
+        result = self.command('contract', env={k: v for k, v in self.env.items() if k != 'HERDR_ENV'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'input_lock': 1})
+
+    def test_start_waits_for_the_shared_input_lock(self):
+        import fcntl
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compact
+        identity = {'pane_id': 'w1:p1', 'terminal_id': 'term-test', 'session': 'session-test'}
+        input_dir = self.root / 'state/long-task/compactions/input'
+        input_dir.mkdir(parents=True, mode=0o700)
+        path = input_dir / (compact.identity_digest(identity) + '.lock')
+        with open(path, 'a') as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)  # a Nakama delivery is between its last check and its submit
+            began = time.monotonic()
+            result = self.command('start', '--capsule', str(self.capsule), '--transcript', str(self.native))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('input lock busy', result.stderr)
+            self.assertGreater(time.monotonic() - began, 5)
+            self.assertFalse((self.root / 'state/long-task/compactions/locks' / compact.identity_digest(identity)).exists(),
+                             'no compaction lock while a delivery holds the input lock')
+        self.start()  # released: start proceeds and creates the compaction lock
+        self.assertTrue((self.root / 'state/long-task/compactions/locks' / compact.identity_digest(identity)).is_dir())
+        self.assertTrue(path.exists(), 'the input lock file is never removed')
 
     def test_each_host_compacts_once_then_restores_same_role(self):
         for kind in ['codex', 'claude', 'pi']:
