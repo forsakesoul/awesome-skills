@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Preserve a role checkpoint, compact its Herdr TUI once, then request restoration."""
 import argparse
+import contextlib
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import json
 import os
@@ -120,8 +122,11 @@ def messages(record, kind):
         message = record.get('message', {})
         role = message.get('role')
         content = text(message.get('content'))
-        if kind == 'claude' and role == 'user' and content.lstrip().startswith('<command-name>'):
-            return '', ''  # a local slash command (/model, /compact ...) is handled by the TUI and starts no agent turn
+        # A local slash command (/model, /compact ...) is handled by the TUI and starts no agent turn; Claude Code
+        # records it as the command line plus a meta caveat and its stdout/stderr, none of which is user input.
+        if kind == 'claude' and role == 'user' and (record.get('isMeta') is True or content.lstrip().startswith(
+                ('<command-name>', '<local-command-stdout>', '<local-command-stderr>', '<local-command-caveat>'))):
+            return '', ''
         final = role == 'assistant' and (kind != 'pi' or message.get('stopReason') == 'stop')
         return content if role == 'user' else '', content if final else ''
     return '', ''
@@ -179,6 +184,35 @@ def git_snapshot(cwd):
     return result
 
 
+# Cross-process contract shared with Nakama (forsakesoul/herdr-nakama, cmd/nakama/compactgate.go):
+# locks/<D>/ marks a compaction window; input/<D>.lock is an flock held by both sides so that
+# "start compacting" and "submit a prompt" never interleave. D is the sha256 of
+# json.dumps({pane_id, terminal_id, session}, sort_keys=True). Change both repos together.
+INPUT_LOCK_CONTRACT = 1
+
+
+def identity_digest(identity):
+    return digest(json.dumps({key: identity[key] for key in ['pane_id', 'terminal_id', 'session']}, sort_keys=True))
+
+
+@contextlib.contextmanager
+def input_lock(root, identity, wait=10.0):
+    path = secure_dir(root / 'input') / (identity_digest(identity) + '.lock')
+    with open(path, 'a') as handle:  # never removed: the kernel releases the flock when the holder exits
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                require(time.monotonic() < deadline, 'input lock busy: a delivery to this session is in progress')
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def start(args):
     pane = os.environ.get('HERDR_PANE_ID')
     require(pane, 'HERDR_PANE_ID is required; no focused-pane fallback')
@@ -195,8 +229,11 @@ def start(args):
     native = transcript(identity, args.transcript)
     root = state_root()
     locks = secure_dir(root / 'locks')
-    lock = locks / digest(json.dumps({key: identity[key] for key in ['pane_id', 'terminal_id', 'session']}, sort_keys=True))
-    lock.mkdir(mode=0o700)  # Existing/uncertain requests are never silently replaced.
+    lock = locks / identity_digest(identity)
+    # Under the shared input lock: a delivery that already passed its last check finishes first,
+    # and every later delivery sees this compaction lock.
+    with input_lock(root, identity):
+        lock.mkdir(mode=0o700)  # Existing/uncertain requests are never silently replaced.
     request_id = str(uuid.uuid4())
     directory = secure_dir(root / request_id)
     try:
@@ -321,7 +358,11 @@ def main():
     begin.add_argument('--timeout', type=float, default=300)
     controller = sub.add_parser('run')
     controller.add_argument('--request', required=True)
+    sub.add_parser('contract', help='print the cross-process contract version for callers such as Nakama')
     args = parser.parse_args()
+    if args.command == 'contract':
+        print(json.dumps({'input_lock': INPUT_LOCK_CONTRACT}))
+        return
     require(os.environ.get('HERDR_ENV') == '1', 'automatic compaction requires HERDR_ENV=1')
     require(args.command != 'start' or 0 < args.timeout <= 600, 'timeout must be in (0, 600] seconds')
     (start if args.command == 'start' else run)(args)
