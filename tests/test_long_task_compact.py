@@ -28,6 +28,16 @@ if args[:2] == ['agent', 'get']:
                 with pathlib.Path(config['transcript']).open('a') as out:
                     out.write(json.dumps(event) + '\n')
     print(json.dumps({'result': {'agent': config['agent']}}))
+elif args[:2] == ['pane', 'get']:
+    print(json.dumps({'result': {'pane': {'terminal_id': config['agent']['terminal_id'],
+                                          'scroll': {'offset_from_bottom': 0}}}}))
+elif args[:2] == ['pane', 'read']:
+    stage = 'restore' if (root / 'calls.jsonl').exists() else 'compact'
+    kind = config['agent']['agent']
+    print(config.get('screen_' + stage, {
+        'claude': '────────\n❯\xa0\n────────', 'pi': '────────\n\x1b[0m\x1b[7m \x1b[0m    \n────────',
+        'codex': '\x1b[48;5;8m       \x1b[0m\n\x1b[1m›\x1b[0m \x1b[2mAsk anything\x1b[0m\n\x1b[48;5;8m       \x1b[0m'
+    }[kind]))
 elif args[:2] == ['agent', 'prompt']:
     with (root / 'calls.jsonl').open('a') as out:
         out.write(json.dumps(args) + '\n')
@@ -305,6 +315,48 @@ class AutoCompact(unittest.TestCase):
                 self.assertEqual(len(self.calls()), expected)
                 for lock in (self.root / 'state/long-task/compactions/locks').iterdir():
                     lock.rmdir()
+
+    def test_native_composer_snapshots(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        from compact import empty_composer
+        for kind, cases in json.loads((ROOT / 'tests/fixtures/composer.json').read_text()).items():
+            for name, screen in cases.items():
+                with self.subTest(kind=kind, name=name):
+                    self.assertEqual(empty_composer(kind, screen), name == 'empty')
+
+    def test_draft_cleared_during_wait(self):
+        self.configure('claude')
+        self.config['screen_compact'] = '────────\n❯ draft\n────────'
+        self.write_config()
+        self.start(timeout=8)
+        self.ready()
+        self.wait('compact_sending')
+        time.sleep(0.6)
+        self.assertEqual(self.calls(), [])
+        del self.config['screen_compact']
+        self.write_config()
+        self.wait('restore_sent')
+        self.assertEqual(len(self.calls()), 2)
+
+    def assert_draft_blocks(self, stage, expected):
+        self.configure('claude')
+        self.config['screen_' + stage] = '────────\n❯ 会议草稿\n第二行\n────────'
+        self.write_config()
+        self.start(timeout=3)
+        self.ready()
+        state = self.wait('blocked')
+        self.assertIn('input', state['error'])
+        self.assertNotIn('会议', json.dumps(state, ensure_ascii=False))
+        self.assertEqual(len(self.calls()), expected)
+        repeat = self.command('start', '--capsule', str(self.capsule), '--transcript', str(self.native))
+        self.assertIn(self.directory.name, repeat.stderr)
+        self.assertIn('blocked', repeat.stderr)
+
+    def test_draft_before_compact(self):
+        self.assert_draft_blocks('compact', 0)
+
+    def test_draft_before_restore(self):
+        self.assert_draft_blocks('restore', 1)
 
     def test_duplicate_controller_and_request_are_rejected(self):
         self.start()
