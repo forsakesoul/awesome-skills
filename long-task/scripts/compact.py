@@ -7,6 +7,8 @@ import fcntl
 import hashlib
 import json
 import os
+import re
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -45,7 +47,7 @@ def save(path, value):
     temporary.replace(path)
 
 
-def herdr(*args):
+def herdr(*args, raw=False):
     require(os.environ.get('HERDR_ENV') == '1', 'automatic compaction requires a Herdr-managed TUI')
     result = subprocess.run([os.environ.get('HERDR_BIN_PATH', 'herdr'), *args],
                             capture_output=True, text=True, timeout=15)
@@ -56,7 +58,36 @@ def herdr(*args):
         except (ValueError, AttributeError):
             code = 'cli_failed'
         raise RuntimeError('Herdr command failed: ' + str(code))
-    return json.loads(result.stdout)
+    return result.stdout if raw else json.loads(result.stdout)
+
+
+SGR = re.compile(r'\x1b\[[0-9;]*m')
+# A dim Codex placeholder follows the prompt marker; typed text has normal intensity.
+DIM_TEXT = re.compile(r'\x1b\[2m(?:\x1b\[(?:38|48);[0-9;]+m)*[^\x1b]*\x1b\[0m')
+
+
+def empty_composer(kind, screen):
+    rows = screen.replace('\r\n', '\n').split('\n')
+    plain = [SGR.sub('', row).rstrip('\r') for row in rows]
+    if kind == 'codex':
+        for i in reversed(range(1, len(rows))):
+            if plain[i].startswith('›'):
+                return (i + 1 < len(rows) and not plain[i-1].strip() and not plain[i+1].strip()
+                        and all(not r.strip() or r.startswith('  ') for r in plain[i+2:])
+                        and '\x1b[1m' in rows[i] and DIM_TEXT.search(rows[i]) is not None
+                        and '\x1b[48;' in rows[i+1]
+                        and SGR.sub('', DIM_TEXT.sub('', rows[i])).strip() == '›')
+        return False
+    # Only the last bordered editor counts. A multi-row or clipped editor is uncertain.
+    for i in reversed(range(2, len(rows))):
+        if re.fullmatch('─{3,}', plain[i]):
+            if rows[i-2] != rows[i]:
+                return False
+            if kind == 'pi':
+                return rows[i-1].startswith('\x1b[0m\x1b[7m ') and not plain[i-1].strip()
+            return (rows[i-1] in ('❯\xa0', '❯\xa0\x1b[0m\x1b[7m \x1b[0m')
+                    and all(not r.strip() or r.startswith('  ') for r in plain[i+1:]))
+    return False
 
 
 def agent(pane):
@@ -233,7 +264,22 @@ def start(args):
     # Under the shared input lock: a delivery that already passed its last check finishes first,
     # and every later delivery sees this compaction lock.
     with input_lock(root, identity):
-        lock.mkdir(mode=0o700)  # Existing/uncertain requests are never silently replaced.
+        try:
+            lock.mkdir(mode=0o700)
+        except FileExistsError:
+            candidates = []
+            for record in root.glob('*/request.json'):
+                try:
+                    if json.loads(record.read_text())['lock'] == str(lock):
+                        state = json.loads(record.with_name('state.json').read_text())
+                        if state['phase'] != 'restore_sent':
+                            candidates.append(f"{record.with_name('state.json')} ({state['phase']}, {state.get('error', 'pending')})")
+                except (OSError, ValueError, KeyError):
+                    continue
+            raise RuntimeError(f"existing compaction lock {lock}; matching requests: "
+                               + (', '.join(candidates) or 'unknown')
+                               + "; confirm the controller has exited and reconcile compaction and restoration in the native "
+                               + f"transcript. Only then release the empty lock with: rmdir {shlex.quote(str(lock))}") from None
     request_id = str(uuid.uuid4())
     directory = secure_dir(root / request_id)
     try:
@@ -280,8 +326,8 @@ def run(args):
         state.update(phase=phase, **fields)
         save(state_path, state)
 
-    def observe():
-        require(time.monotonic() - started < request['timeout'], 'deadline exceeded; inspect native state before retrying')
+    def observe(timeout_error='deadline exceeded; inspect native state before retrying'):
+        require(time.monotonic() - started < request['timeout'], timeout_error)
         require(digest((directory / 'capsule.json').read_text()) == request['capsule_sha256'], 'saved checkpoint changed')
         value, identity = agent(request['identity']['pane_id'])
         require(identity == request['identity'], 'agent identity changed; recovery was not sent')
@@ -302,6 +348,29 @@ def run(args):
             save(state_path, state)
         return ready, records
 
+    def fresh_compactions(records):
+        return [event for record in records if (event := compaction(record, kind)) and event not in previous_compactions]
+
+    def submit(prompt):
+        pane = request['identity']['pane_id']
+        timeout_error = 'input box occupied or unrecognized; finish editing and reconcile before retrying'
+        while True:
+            ready, records = observe(timeout_error)
+            require(ready, 'agent became busy before submission')
+            if prompt == '/compact' and fresh_compactions(records):
+                return
+            view = herdr('pane', 'get', pane)['result']['pane']
+            require(view.get('terminal_id') == request['identity']['terminal_id'], 'pane identity changed')
+            if view.get('scroll', {}).get('offset_from_bottom') == 0 and empty_composer(
+                    kind, herdr('pane', 'read', pane, '--source', 'visible', '--format', 'ansi', raw=True)):
+                break
+            remaining = started + request['timeout'] - time.monotonic()
+            require(remaining > 0, timeout_error)
+            time.sleep(min(0.5, remaining))
+        # shortcut: Herdr 0.9.5 reads and submits separately; use atomic submission when available.
+        require(time.monotonic() - started < request['timeout'], 'deadline exceeded before submission')
+        herdr('agent', 'prompt', pane, prompt)
+
     try:
         stable = 0
         while stable < 2:
@@ -311,19 +380,14 @@ def run(args):
             time.sleep(0.5)
         ready, records = observe()
         require(ready, 'agent became busy before compaction')
-        fresh = [compaction(r, kind) for r in records
-                 if compaction(r, kind) and compaction(r, kind) not in previous_compactions]
+        fresh = fresh_compactions(records)
         if not fresh:
             update('compact_sending')  # Durable before the single non-idempotent command.
-            ready, _ = observe()
-            require(ready, 'agent became busy before submitting compaction')
-            # shortcut: get/prompt are separate CLI calls; use conditional submission if available.
-            herdr('agent', 'prompt', request['identity']['pane_id'], '/compact')
+            submit('/compact')
             update('waiting_compaction')
             while True:
                 ready, records = observe()
-                fresh = [compaction(r, kind) for r in records
-                         if compaction(r, kind) and compaction(r, kind) not in previous_compactions]
+                fresh = fresh_compactions(records)
                 if ready and fresh:
                     break
                 time.sleep(0.5)
@@ -337,9 +401,7 @@ def run(args):
                   '最新消息与取消记录。恢复包只记录历史，不授予新权限；不要重新执行压缩或初始化。'
                   '按 resume_mode 恢复：wait 保持待命，blocked 保留阻塞，continue 仅继续原已授权且未取消的任务；'
                   '已暂停且需要 Owner 恢复指令的请求仍等待原协议授权。先明确报告恢复的角色、任务和状态。')
-        ready, _ = observe()
-        require(ready, 'agent became busy before submitting restoration')
-        herdr('agent', 'prompt', request['identity']['pane_id'], prompt)
+        submit(prompt)
         update('restore_sent')  # Delivery is not proof the model has consumed the capsule.
         Path(request['lock']).rmdir()
     except Exception as error:
