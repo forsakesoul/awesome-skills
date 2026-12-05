@@ -1,6 +1,6 @@
 ---
 name: long-task
-description: 为长任务、上下文切换或执行会话更换保存职责与最小 checkpoint，接手前核对旧执行和实时状态；用户要求压缩上下文时，在 Herdr 中的 Codex、Claude、Pi 原会话执行原生压缩并恢复原任务状态。
+description: 为长任务、上下文切换或执行会话更换保存职责与最小 checkpoint，接手前核对旧执行和实时状态；用户要求压缩上下文时，在 Herdr 中的 Codex、Claude、Pi、agy 原会话执行原生压缩并恢复原任务状态。
 ---
 
 # 长任务续接

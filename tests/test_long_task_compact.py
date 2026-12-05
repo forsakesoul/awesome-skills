@@ -36,6 +36,7 @@ elif args[:2] == ['pane', 'read']:
     kind = config['agent']['agent']
     print(config.get('screen_' + stage, {
         'claude': '────────\n❯\xa0\n────────', 'pi': '────────\n\x1b[0m\x1b[7m \x1b[0m    \n────────',
+        'agy': '────────\n\x1b[0m\x1b[38;2;66;133;244m>\x1b[0m\n────────',
         'codex': '\x1b[48;5;8m       \x1b[0m\n\x1b[1m›\x1b[0m \x1b[2mAsk anything\x1b[0m\n\x1b[48;5;8m       \x1b[0m'
     }[kind]))
 elif args[:2] == ['agent', 'prompt']:
@@ -51,11 +52,22 @@ elif args[:2] == ['agent', 'prompt']:
             now = datetime.now(timezone.utc).isoformat()
             if kind == 'codex': event = {'type': 'compacted', 'payload': {'message': 'summary', 'replacement_history': []}}
             elif kind == 'pi': event = {'type': 'compaction', 'id': 'compact-new', 'summary': 'summary', 'firstKeptEntryId': 'kept', 'tokensBefore': 10000}
+            elif kind == 'agy':
+                existing = [json.loads(l) for l in pathlib.Path(config['transcript']).read_text().splitlines() if l.strip()]
+                next_step = max((r.get('step_index', -1) for r in existing), default=-1) + 1
+                event = {'step_index': next_step + 1, 'source': 'SYSTEM', 'type': 'CHECKPOINT', 'status': 'DONE',
+                         'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                         'input_tokens': 12000, 'cache_read_tokens': 300000, 'output_tokens': 500, 'content': 'summary'}
             else: event = {'type': 'system', 'subtype': 'compact_boundary', 'sessionId': 'session-test', 'compactMetadata': {'trigger': 'manual'}}
-            event['timestamp'] = now
+            if kind != 'agy':
+                event['timestamp'] = now
             with pathlib.Path(config['transcript']).open('a') as out:
                 if kind == 'claude':
                     out.write(json.dumps({'type': 'user', 'timestamp': now, 'sessionId': 'session-test', 'isCompactSummary': True, 'message': {'role': 'user', 'content': 'generated summary'}}) + '\n')
+                if kind == 'agy':
+                    # agy records /compact itself as a USER_INPUT before CHECKPOINT.
+                    out.write(json.dumps({'step_index': next_step, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'status': 'DONE',
+                                          'created_at': event['created_at'], 'content': '<USER_REQUEST>\n/compact\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n</ADDITIONAL_METADATA>'}) + '\n')
                 out.write(json.dumps(event) + '\n')
                 if kind == 'claude':
                     # Claude Code 2.1.321 records the local /compact command around the boundary; none starts a turn.
@@ -105,13 +117,23 @@ class AutoCompact(unittest.TestCase):
 
     def configure(self, kind='codex', mode='success'):
         self.kind = kind
-        self.native = self.root / 'session-test.jsonl'
-        header = {'type': 'session_meta', 'payload': {'id': 'session-test'}} if kind == 'codex' else (
-            {'type': 'session', 'id': 'session-test', 'cwd': str(self.root)} if kind == 'pi' else
-            {'type': 'system', 'sessionId': 'session-test'})
+        self.step_index = 0
+        session = '5f669d45-4ec9-42ec-bf6d-d11e34583d8d' if kind == 'agy' else 'session-test'
+        if kind == 'agy':
+            self.native = self.root / '.gemini/antigravity-cli/brain' / session / '.system_generated/logs/transcript.jsonl'
+            self.native.parent.mkdir(parents=True, exist_ok=True)
+            header = {'step_index': 0, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'status': 'DONE',
+                      'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                      'content': '<USER_REQUEST>\ninit\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n</ADDITIONAL_METADATA>'}
+            self.step_index = 1
+        else:
+            self.native = self.root / 'session-test.jsonl'
+            header = {'type': 'session_meta', 'payload': {'id': 'session-test'}} if kind == 'codex' else (
+                {'type': 'session', 'id': 'session-test', 'cwd': str(self.root)} if kind == 'pi' else
+                {'type': 'system', 'sessionId': 'session-test'})
         self.native.write_text(json.dumps(header) + '\n')
         self.config = {'agent': {'name': 'advisor', 'pane_id': 'w1:p1', 'terminal_id': 'term-test',
-                                'agent': kind, 'agent_session': {'value': 'session-test'},
+                                'agent': kind, 'agent_session': {'value': session},
                                 'agent_status': 'working', 'interactive_ready': False, 'cwd': str(self.root)},
                        'mode': mode, 'transcript': str(self.native), 'cancel_event': self.message('user', 'cancel')}
         self.write_config()
@@ -135,6 +157,15 @@ class AutoCompact(unittest.TestCase):
         return output
 
     def message(self, role, content):
+        if self.kind == 'agy':
+            idx = self.step_index
+            self.step_index += 1
+            now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            if role == 'user':
+                return {'step_index': idx, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'status': 'DONE',
+                        'created_at': now, 'content': f'<USER_REQUEST>\n{content}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n</ADDITIONAL_METADATA>'}
+            return {'step_index': idx, 'source': 'MODEL', 'type': 'PLANNER_RESPONSE', 'status': 'DONE',
+                    'created_at': now, 'model': 'gemini-4-hydrogen-low', 'content': content}
         event = {'timestamp': datetime.now(timezone.utc).isoformat()}
         if self.kind == 'codex':
             event.update(type='response_item', payload={'type': 'message', 'role': role, 'channel': 'final', 'content': [{'type': 'output_text' if role == 'assistant' else 'input_text', 'text': content}]})
@@ -184,7 +215,7 @@ class AutoCompact(unittest.TestCase):
             self.assertEqual(compact.identity_digest(identity), expected)
         result = self.command('contract', env={k: v for k, v in self.env.items() if k != 'HERDR_ENV'})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {'input_lock': 1})
+        self.assertEqual(json.loads(result.stdout), {'input_lock': 1, 'agents': ['claude', 'codex', 'pi', 'agy']})
 
     def test_start_waits_for_the_shared_input_lock(self):
         import fcntl
@@ -208,7 +239,7 @@ class AutoCompact(unittest.TestCase):
         self.assertTrue(path.exists(), 'the input lock file is never removed')
 
     def test_each_host_compacts_once_then_restores_same_role(self):
-        for kind in ['codex', 'claude', 'pi']:
+        for kind in ['codex', 'claude', 'pi', 'agy']:
             with self.subTest(kind=kind):
                 self.configure(kind)
                 (self.root / 'calls.jsonl').unlink(missing_ok=True)
@@ -322,7 +353,39 @@ class AutoCompact(unittest.TestCase):
         for kind, cases in json.loads((ROOT / 'tests/fixtures/composer.json').read_text()).items():
             for name, screen in cases.items():
                 with self.subTest(kind=kind, name=name):
-                    self.assertEqual(empty_composer(kind, screen), name == 'empty')
+                    self.assertEqual(empty_composer(kind, screen), name == 'empty' or name.startswith('empty_'))
+
+    def test_agy_transcript_lookup_messages_and_checkpoint_identity(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compact
+        self.configure('agy')
+        self.config['agent'].pop('interactive_ready')
+        self.write_config()
+        # Default lookup without --transcript resolves ~/.gemini/antigravity-cli/brain/<uuid>/.system_generated/logs/transcript.jsonl.
+        result = self.command('start', '--capsule', str(self.capsule), '--timeout', '4')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.directory = Path(output['request'])
+        self.pids.append((output['controller_pid'], self.directory))
+        self.marker = output['ready_marker']
+        # A tool-call PLANNER_RESPONSE containing the marker is not a final reply.
+        self.append({'step_index': self.step_index, 'source': 'MODEL', 'type': 'PLANNER_RESPONSE', 'status': 'DONE',
+                     'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                     'tool_calls': [{'name': 'run_command'}], 'content': self.marker})
+        self.step_index += 1
+        self.ready()
+        self.wait('restore_sent')
+        calls = self.calls()
+        self.assertEqual([c[-1] for c in calls[:1]], ['/compact'])
+        self.assertIn('LONG_TASK_RESTORE', calls[1][-1])
+
+        # CHECKPOINT identity depends only on (step_index, created_at), so transcript rewrites keep the same identity.
+        cp_a = {'step_index': 7, 'type': 'CHECKPOINT', 'status': 'DONE', 'created_at': '2026-12-05T15:58:03Z', 'content': 'v1'}
+        cp_b = {'step_index': 7, 'type': 'CHECKPOINT', 'status': 'DONE', 'created_at': '2026-12-05T15:58:03Z', 'content': 'rewritten'}
+        self.assertEqual(compact.compaction(cp_a, 'agy'), compact.compaction(cp_b, 'agy'))
+        self.assertIsNotNone(compact.compaction(cp_a, 'agy'))
+        self.assertEqual(compact.messages({'type': 'USER_INPUT', 'status': 'DONE', 'content': '<USER_REQUEST>\n/compact\n</USER_REQUEST>'}, 'agy'), ('', ''))
+        self.assertEqual(compact.messages({'type': 'USER_INPUT', 'status': 'DONE', 'content': '<USER_REQUEST>\nhello\n</USER_REQUEST>'}, 'agy'), ('hello', ''))
 
     def test_draft_cleared_during_wait(self):
         self.configure('claude')
