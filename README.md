@@ -20,7 +20,7 @@ An agent skill is a packaged capability that a compatible AI coding agent can in
 |---|---|
 | [`copy-media-files`](./copy-media-files) | 按扩展名并发、递归地把照片或视频复制到目标目录，保留源文件、相对目录结构和元数据，重名自动加后缀不覆盖。适用于 SD 卡导入和媒体归档。 |
 | [`batch-image-compress`](./batch-image-compress) | 批量把本地图片上传到 PixelForge 在线压缩站点（或同构服务）压缩，按档位/格式处理后下载到新目录并保留相对结构。默认走服务端接口，`--mode ui` 可用真实 Chrome 驱动网页。含 md5 秒传、5 分钟 TTL、merge 504 等服务端坑位的绕过方案。 |
-| [`colab-h3`](./colab-h3) | 在 Google Colab 上用 Drive 缓存的 MiniMax H3 权重生成短视频和封面，支持参考帧打包、远端重连和产物校验。 |
+| [`colab-h3`](./colab-h3) | 在 Google Colab 上用 Drive 缓存的 MiniMax H3 权重生成短视频和封面，支持参考帧打包、远端重连和产物校验；也用于在 Colab 渲染 motion-use 配音讲解片，包括无杂音的响度处理、按目标体积两遍编码和 Drive 版本回读。 |
 | [`video-compress`](./video-compress) | 用 ffmpeg 把视频压到新目录：按目标大小（压到 N MB 以内，逐级提高 CRF）或固定画质压缩，可限制最大分辨率，源文件不动、ffprobe 核对结果。附场景规则（如 GitHub 内嵌视频压到 5 MB 以内）。 |
 
 ### Workflow
