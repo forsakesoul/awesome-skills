@@ -1,39 +1,41 @@
 # 在 Colab 渲染 motion-use 讲解片
 
-适用于不需要 GPU 的代码动画讲解片：配音、渲染、压缩、归档都放在 Colab，本机只编辑工程。
+适用于不需要 GPU 的代码动画讲解片：Chrome 系统库、motion-use 安装、渲染、响度处理、压制与 Drive 归档全部放在 Colab 云端，本机只编辑工程并接收几 MB 级的最终成品。
 
-## 工作目录放 Drive
+## 首选：`google-colab-cli` 一键云端渲染
 
-挂载 Drive 后在 `MyDrive/<项目>/<作品>/` 原地放工程、配音缓存和产物，每次交付新建 `vN · <说明> · <来源 commit>` 目录（`exist_ok=False`），旧版本保留。尽量不走 `files.upload` / `files.download`：上传同名文件会被改名为 `name (1).ext`，几十 MB 的下载常常静默失败。必须上传时按 SHA-256 找到实际文件再改名。
+```sh
+python3 scripts/run_explainer_cli.py ./my-explainer --out ./deliver \
+  --target-mb 5 \
+  --archive-drive "<project>/<work>/v1 · <note> · <commit>"
+```
 
-运行时会断开，`/content` 下的产物随之丢失。长流程写成一个脚本顺序执行，每步打印 `[秒数] 步骤`，最后打印完成标记；中间结果写 Drive，断开后从已落盘的步骤继续。在同一笔记本里运行新单元会中断正在执行的单元，等完成标记出现后再运行下一个。
+- **高内存 CPU 提速**：默认申请 `--high-mem`（8 核高内存 4K 90 秒约 8 分钟；普通 2 核约 35 分钟），完成后自动 `colab stop` 释放运行时；需要连续重渲再加 `--keep`。
+- **无 `files.upload/download` 坑**：CLI 通过 Contents API 传几 MB 工程 zip 并拉回成片、封面、分镜图、验收记录和重排后的 `film.json`，彻底避开网页上传改名 `(1)` 与大下载静默失败。
+- **Drive API 归档**：指定 `--archive-drive` 时，Colab VM 内直接调 `scripts/archive_drive.py --api` 建新版本目录（目录已存在直接报错，保留旧版与旧链接），上传后按服务端 `md5Checksum` 校验，无需交互式 `drive.mount`。
+- **配音密钥策略**：工程已带 `voiceover/<lang>/<shot>.mp3` 时云端直接跳过配音（零密钥出本机）；缺少配音时，本机通过一次性远端文件传入 `AZURE_SPEECH_KEY`（读后即删，不走会记入 `history.jsonl` 的 `colab exec --env`），合成后的音频随版本保留。
 
-## 运行时准备
+## 网页笔记本兜底（挂载 Drive FUSE）
 
-- CPU 运行时可以渲染。4K、90 秒的片子：2 核约 35 分钟，8 核高内存约 8 分钟。
-- motion-use 用 Chrome 逐帧渲染，Colab 镜像缺系统库，先装：
-  `apt-get install -y libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libatspi2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64`
-- Azure 配音密钥保存在 Colab Secrets，用 `google.colab.userdata.get(...)` 读出后只放进子进程的 `env`，用完 `del`；不打印，也不写进笔记本正文和日志。
+未用 CLI 时，可在 Colab 网页挂载 Drive，在 `MyDrive/<项目>/<作品>/` 放工程、配音缓存与产物，每次交付新建 `vN · <说明> · <来源 commit>` 目录（`exist_ok=False`）。
 
-## 声音
+- `render_explainer.py` 自动在云端安装 Chrome 缺失库（`libnss3 ... libasound2t64`）与 `motion-use`，缺少旁白时回退读取 Colab Secret `AZURE_SPEECH_KEY`。
+- FUSE 写入后执行 `python3 scripts/archive_drive.py "/content/drive/MyDrive/..." 文件...` 做 `flush_and_unmount()` + `force_remount` 回读校验 SHA-256。
 
-旁白有杂音，多半出在响度标准化：ffmpeg `loudnorm` 即使写了 `linear=true`，线性增益一旦会突破真峰值上限，就悄悄退回 `dynamic` 限幅，人声听起来发抖、带噪。TTS 片段通常约 −24 LUFS、峰值约 −4 dBTP，提到 −14 LUFS 时必然触发。
+## 声音与线性响度
 
-- 渲染时关闭渲染器自带的标准化（motion-use：`render --no-normalize`），交给 `scripts/finish_video.py` 处理：先 60 Hz 高通加 2:1 轻压缩，再按实测峰值降低响度目标，保证线性模式可行，并断言 `normalization_type == linear`。讲解片落在 −18 LUFS 左右即可。
-- 不要用 `-ac 1` 把双声道降成单声道：同相的两个声道叠加后约升高 3 dB，真峰值会超过 0 dBTP。保持立体声 AAC，按解码后的真峰值调整增益。
-- 纯正弦这类 LRA 为 0 的信号，ffmpeg 不允许线性模式；测试脚本时要用音量有起伏的信号。
+旁白发抖或带噪，多半出在 ffmpeg `loudnorm`：即使写了 `linear=true`，线性增益若超过真峰值上限就会悄悄退回 `dynamic` 限幅。TTS 通常约 −24 LUFS、峰值约 −4 dBTP，拉到 −14 LUFS 必然触发。
 
-## 压缩到指定体积
+- 渲染关闭内置标准化（`motion-use render --no-normalize`），交由 `scripts/finish_video.py` 处理：60 Hz 高通 + 2:1 轻压缩，按实测峰值回落响度目标（讲解片约 −18 LUFS），并断言 `normalization_type == linear`。
+- 保持立体声 AAC，不降单声道 `-ac 1`（同相叠加约 +3 dB 易顶破 0 dBTP）。
+- 测试脚本需用音量有起伏的信号（LRA 为 0 的纯正弦不允许线性模式）。
+
+## 压制与交付核验
 
 ```sh
 python3 scripts/finish_video.py out/film.mp4 deliver/film.mp4 --target-mb 5
 ```
 
-只压体积、不处理声音的普通视频，用同仓库的 [`video-compress`](../../video-compress)。本脚本面向配音成片：音频先处理好，再原样封装进成片，不会二次编码。脚本按时长倒推码率，做两遍 x264 编码（`-tune animation`，长 GOP），开启 faststart，然后整段解码，输出体积、SHA-256、响度、真峰值和解码错误。以扁平色块为主的 4K 讲解片，90 秒压到 5 MB（视频约 370 kbps）画面仍然清晰；背景网格、噪点纹理这类逐帧变化的元素很费码率，做成静态的再压。
-
-## 交付与回读
-
-- 成片、关键帧分镜图、验收记录（规格、响度、渲染器 verify 结果）、可编辑工程 zip（不含 `out/` 和缓存）放在同一个版本目录里。
-- 分镜图：`python3 scripts/storyboard.py film.mp4 film.json 分镜.jpg --title ... --font <中文字体.ttf>`。按重排后 film.json 里每个镜头的中点取帧，标注镜头 id 和旁白开头。
-- 刚写入的文件只要 FUSE 缓存还在，SHA 就一定一致。`scripts/archive_drive.py "<Drive 版本目录>" 文件...` 会新建版本目录（目录已存在时直接报错），复制文件后执行 `drive.flush_and_unmount()` 和 `force_remount`，再重新计算 SHA，不一致就失败。
-- 需要本机副本时，在 Colab 内把版本目录打成一个 zip 再下载，并用 SHA 核对。浏览器下载目录不一定是 `~/Downloads`，按文件名查找。
+- `finish_video.py` 面向带旁白成片：音频先处理并直接封装不二次编码；视频按时长倒推码率做两遍 x264（`-tune animation`，长 GOP，faststart）后整段解码校验，输出体积、SHA-256、响度、真峰值和解码错误。扁平色块 4K 讲解片 90 秒压到 5 MB 依然清晰；网格与噪点尽量静态化。
+- 分镜图：`scripts/storyboard.py` 按重排后的 `film.json` 取每个镜头中点帧并标注镜头 id 与旁白开头。
+- 同版本目录应配齐：成片 MP4、封面 PNG、分镜图 JPG、验收记录 JSON、重排后 `film.json` 与不含 `out/` 的可编辑工程 zip。
