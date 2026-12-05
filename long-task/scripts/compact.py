@@ -95,7 +95,8 @@ def agent(pane):
     session = value.get('agent_session') or {}
     identity = {key: value.get(key) for key in ['name', 'pane_id', 'terminal_id', 'agent']}
     identity['session'] = session.get('value')
-    require(all(identity.values()), 'agent identity/session is incomplete')
+    # A pane name is a display label (often unset); drift checks still compare it, but only the ids are required.
+    require(all(v for k, v in identity.items() if k != 'name'), 'agent identity/session is incomplete')
     require(value.get('agent') in ['codex', 'claude', 'pi'], 'unsupported agent kind')
     require(value.get('agent_status') in ['working', 'idle', 'done'], 'agent is blocked, unknown or has no status')
     require(bool(value.get('cwd')), 'agent cwd is unavailable')
