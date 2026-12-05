@@ -29,7 +29,10 @@ def step(message):
 def run(cmd, cwd=None, env=None):
     result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
     if result.returncode:
-        raise RuntimeError(f"{cmd[0:2]} failed: {(result.stdout + result.stderr)[-2000:]}")
+        output = result.stdout + result.stderr
+        # motion-use prints the decisive "error ..." line after per-clip progress; lead with it.
+        errors = " | ".join(line.strip() for line in output.splitlines() if line.lstrip().startswith("error"))
+        raise RuntimeError(f"{Path(str(cmd[1])).name} failed: {errors}\n{output[-2000:]}")
     return result.stdout
 
 

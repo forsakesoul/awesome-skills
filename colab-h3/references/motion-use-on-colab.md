@@ -21,6 +21,16 @@ python3 scripts/run_explainer_cli.py ./my-explainer --out ./deliver \
 
 - `render_explainer.py` 自动在云端安装 Chrome 缺失库（`libnss3 ... libasound2t64`）与 `motion-use`，缺少旁白时回退读取 Colab Secret `AZURE_SPEECH_KEY`。
 - FUSE 写入后执行 `python3 scripts/archive_drive.py "/content/drive/MyDrive/..." 文件...` 做 `flush_and_unmount()` + `force_remount` 回读校验 SHA-256。
+- 本机改了 Drive 上的工程或脚本后，单元里用 `drive.mount(..., force_remount=True)`，否则 FUSE 可能读到旧副本。
+- Colab Secret 只在网页前端连接时可读。长批次中途前端掉线（工具栏显示「正在连接」「正在恢复执行」）后，配音会报 `Requesting secret ... timed out`。批次开头先读一次密钥，放进进程内变量或 `AZURE_SPEECH_KEY` 环境变量再逐支渲染，结束后清除。
+- 前端掉线时运行时通常仍在执行，只是输出滞后。刷新页面即可重新接上；不要重跑单元，否则会打断正在渲染的任务。
+- 网页 `files.download` 下载上百 MB 常常静默失败，Chrome 还会拦截同站点的连续自动下载。批量成片先在 Colab 打成一个 zip 放进 Drive，再从 Drive 网页下载。
+
+## 批量渲染多支
+
+- 优先用 CLI 逐支调用 `run_explainer_cli.py ... --keep --archive-drive "<…>/v1 · …"`，最后一支跑完再 `colab stop`。版本目录已存在会直接报错，所以重跑整批时只会补齐失败或缺失的那几支。
+- 每支在 CPU 高内存运行时上约 10–13 分钟（4K、70 秒左右）。某支失败时记下原因，继续跑下一支，不中断整批。
+- 旁白必须装得进所属镜头的时间窗。`motion-use voiceover` 在 retime 之前，会按实测时长逐镜头校验；任何一句超窗，就报 `narration exceeds its … shot window`，整支失败。英文标识符（skill 名、命令）比中文念得慢，估时偏短，调用写法这类镜头要多留余量。超窗时，缩短台词或调整镜头时间。
 
 ## 声音与线性响度
 
