@@ -1,6 +1,6 @@
 ---
 name: colab-h3
-description: 用 Google Colab GPU 和 Drive 中的 MiniMax H3 权重，把参考图生成短视频与配套封面。适用于准备、执行、重连、验收或暂停这套工作流。
+description: 用 Google Colab GPU 和 Drive 中的 MiniMax H3 权重，把参考图生成短视频与配套封面；也用于在 Colab 渲染 motion-use 配音讲解片，并完成响度处理、按目标体积压缩和 Drive 版本归档。适用于准备、执行、重连、验收或暂停这些工作流。
 ---
 
 # Colab H3 图生视频
@@ -24,7 +24,7 @@ python3 scripts/prepare.py \
   --output /tmp/cover-preview.zip
 ```
 
-如需交付带配音和字幕的宣传片，或希望下次复用本次工程，按[宣传片制作与归档](references/narrated-delivery.md)保存输入、时间轴和交付记录。
+如需交付带配音和字幕的宣传片，或希望下次复用本次工程，按[宣传片制作与归档](references/narrated-delivery.md)保存输入、时间轴和交付记录。不需要 GPU 的代码动画讲解片（motion-use）按[在 Colab 渲染 motion-use 讲解片](references/motion-use-on-colab.md)执行；其中旁白杂音、响度和目标体积压缩由 `scripts/finish_video.py` 处理。
 
 ## 云端执行
 
