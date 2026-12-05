@@ -64,6 +64,7 @@ def herdr(*args, raw=False):
 SGR = re.compile(r'\x1b\[[0-9;]*m')
 # A dim Codex placeholder follows the prompt marker; typed text has normal intensity.
 DIM_TEXT = re.compile(r'\x1b\[2m(?:\x1b\[(?:38|48);[0-9;]+m)*[^\x1b]*\x1b\[0m')
+AGY_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[38;2;66;133;244m>\x1b\[0m \x1b\[0m\x1b\[38;2;95;99;104m[^\x1b]+\x1b\[0m$')
 
 
 def empty_composer(kind, screen):
@@ -91,11 +92,7 @@ def empty_composer(kind, screen):
                 below = [r for r in plain[i+1:] if r.strip()]
                 if len(below) > 1 or any(r.lstrip().startswith('└ ') for r in below):
                     return False
-                row = plain[i-1].strip()
-                return plain[i-1] == '>' or (
-                    row == '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)'
-                    and '\x1b[0m \x1b[0m\x1b[38;2;95;99;104m' in rows[i-1]
-                )
+                return plain[i-1] == '>' or AGY_PLACEHOLDER.fullmatch(rows[i-1]) is not None
             return (rows[i-1] in ('❯\xa0', '❯\xa0\x1b[0m\x1b[7m \x1b[0m')
                     and all(not r.strip() or r.startswith('  ') for r in plain[i+1:]))
     return False
