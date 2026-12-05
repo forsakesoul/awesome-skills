@@ -4,7 +4,7 @@
 
 ## 运行条件
 
-自动控制适用于 Herdr 中的 Codex CLI、Claude Code 和 Pi 交互会话，需要 `python3`、可用的 `herdr` CLI、`HERDR_ENV=1`、`HERDR_PANE_ID` 和可确认的原生 session。只控制调用者自己的 pane，沿用继承的本机/服务器环境；不查找焦点窗口，不选择其他 Agent，不重启或改启动模式。
+自动控制适用于 Herdr 中的 Codex CLI、Claude Code、Pi 和 agy（Antigravity CLI）交互会话，需要 `python3`、可用的 `herdr` CLI、`HERDR_ENV=1`、`HERDR_PANE_ID` 和可确认的原生 session。只控制调用者自己的 pane，沿用继承的本机/服务器环境；不查找焦点窗口，不选择其他 Agent，不重启或改启动模式。
 
 桌面独立会话、未识别引擎或无可靠原生完成证据时，保存 checkpoint 并说明自动控制不可用，提供用户手动原生压缩的恢复入口；不把普通总结叫作压缩成功。
 
@@ -14,7 +14,7 @@
 
 ## 与投递方的互斥
 
-`start` 在 `compactions/input/<D>.lock` 上持有 flock 时才创建压缩锁 `compactions/locks/<D>/`，`D` 为 `json.dumps({pane_id, terminal_id, session}, sort_keys=True)` 的 sha256。Nakama 投递前在同一把锁内检查压缩锁，所以"开始压缩"与"提交 prompt"不会交错；锁文件不删除，持有者退出时由内核释放。输入锁被占用超过 10 秒时 `start` 报 `input lock busy` 并且不建压缩锁，稍后重试即可。`compact.py contract` 输出契约版本（`{"input_lock": 1}`），供调用方确认已安装的版本支持互斥。修改锁路径、摘要或语义须与 Nakama 同步。
+`start` 在 `compactions/input/<D>.lock` 上持有 flock 时才创建压缩锁 `compactions/locks/<D>/`，`D` 为 `json.dumps({pane_id, terminal_id, session}, sort_keys=True)` 的 sha256。Nakama 投递前在同一把锁内检查压缩锁，所以"开始压缩"与"提交 prompt"不会交错；锁文件不删除，持有者退出时由内核释放。输入锁被占用超过 10 秒时 `start` 报 `input lock busy` 并且不建压缩锁，稍后重试即可。`compact.py contract` 输出契约版本与支持的引擎列表（`{"input_lock": 1, "agents": ["claude", "codex", "pi", "agy"]}`），供调用方确认已安装的版本支持互斥及对应引擎。修改锁路径、摘要或语义须与 Nakama 同步。
 
 ## 执行
 
@@ -54,7 +54,7 @@ python3 <skill-dir>/scripts/compact.py start --capsule <私有 capsule.json>
 
 初次返回的 `request/state.json` 与 `controller.log` 是本次状态入口。`restore_sent` 只表示恢复消息已投递，实际恢复须由接收角色读包并核对；`blocked` 保留阶段和错误，不能报告成功。压缩/恢复投递前落盘，一旦投递结果不明，保留锁和完整包，不自动重试或删除锁；先核对原生会话实际结果再决定后续操作。
 
-完成依据为当前原生 session 中的新增记录：Codex rollout 的 `compacted`、Claude 的 `system/compact_boundary`、Pi 的 `compaction`。仅投递成功、idle、文件变大或出现旧屏幕文案都不算完成。记录格式变化时停止并报告，不猜测兼容。
+完成依据为当前原生 session 中的新增记录：Codex rollout 的 `compacted`、Claude 的 `system/compact_boundary`、Pi 的 `compaction`、agy 的 `CHECKPOINT`（以 `(step_index, created_at)` 去重）。仅投递成功、idle、文件变大或出现旧屏幕文案都不算完成。记录格式变化时停止并报告，不猜测兼容。
 
 Herdr 的部分引擎不返回 `interactive_ready`；缺少该字段时仍须同时满足本次原生结束/压缩证据、同一身份和 `idle/done` 状态。字段存在但不是 `true` 时继续阻断。`state.json` 的 observation 记录实际状态、该可选字段和结束标记是否已识别，便于定位等待超时。
 
