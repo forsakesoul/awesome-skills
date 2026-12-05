@@ -11,6 +11,9 @@ def prepare(source, workflows, notes, output, runner):
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*\.zip", output.name):
         raise ValueError("Use a batch name such as cover-preview.zip")
     files = {"render_colab.py": runner}
+    drive_cache = runner.with_name("drive_cache.py")
+    if drive_cache.is_file():
+        files["drive_cache.py"] = drive_cache
     references = set()
     posters = set()
     for name in workflows:

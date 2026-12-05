@@ -1,9 +1,10 @@
 """Render one motion-use project on a Colab CPU runtime: voiceover, retime, render, finish, storyboard.
 
-Usage in a Colab cell (the project directory may sit on the mounted Drive):
+Usage in Colab (notebook cell or headless google-colab-cli):
   runpy.run_path("render_explainer.py", run_name="__main__")  # with sys.argv set, or
-  python3 render_explainer.py PROJECT OUT_DIR [--target-mb 5] [--region japanwest]
-Reads AZURE_SPEECH_KEY from Colab Secrets only when narration clips are missing. Prints EXPLAINER-DONE.
+  python3 render_explainer.py PROJECT OUT_DIR [--target-mb 5] [--region japanwest] [--azure-key-file PATH]
+Reads AZURE_SPEECH_KEY only when narration clips are missing (prefers --azure-key-file
+deleted on read, then AZURE_SPEECH_KEY env, then Colab Secrets). Prints EXPLAINER-DONE.
 """
 import argparse
 import json
@@ -85,12 +86,30 @@ def attach_events(path, events):
     path.write_text(json.dumps(film, ensure_ascii=False, indent=2))
 
 
+def read_azure_key(key_file=None):
+    if key_file:
+        path = Path(key_file)
+        value = path.read_text(encoding="utf-8").strip()
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        if value:
+            return value
+    env_key = os.environ.get("AZURE_SPEECH_KEY", "").strip()
+    if env_key:
+        return env_key
+    from google.colab import userdata
+    return userdata.get("AZURE_SPEECH_KEY")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("project")
     ap.add_argument("out")
     ap.add_argument("--target-mb", type=float, default=5.0)
     ap.add_argument("--region", default="japanwest")
+    ap.add_argument("--azure-key-file", default=None)
     a = ap.parse_args()
     source, out = Path(a.project), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -102,13 +121,14 @@ def main():
 
     env = dict(os.environ, PATH="/root/.local/bin:" + os.environ["PATH"], AZURE_SPEECH_REGION=a.region)
     if narration_missing(work):
-        from google.colab import userdata
-        env["AZURE_SPEECH_KEY"] = userdata.get("AZURE_SPEECH_KEY")
+        env["AZURE_SPEECH_KEY"] = read_azure_key(a.azure_key_file)
         step("voiceover")
         run([BIN, "voiceover", "."], cwd=work, env=env)
-        env.pop("AZURE_SPEECH_KEY")
+        env.pop("AZURE_SPEECH_KEY", None)
         # Keep the generated clips next to the source so a re-render does not pay for speech again.
         shutil.copytree(work / "voiceover", source / "voiceover", dirs_exist_ok=True)
+    elif a.azure_key_file:
+        Path(a.azure_key_file).unlink(missing_ok=True)
     step("retime")
     shutil.copy2(work / "film.json", work / "film.authored.json")
     events = detach_events(work / "film.json")
