@@ -49,6 +49,42 @@ def narration_missing(project):
                for shot in film["shots"] if shot.get("narration") for lang in langs)
 
 
+def windows(film):
+    t, spans = 0.0, []
+    for shot in film["shots"]:
+        start = float(shot.get("start", t))
+        end = float(shot["end"]) if isinstance(shot.get("end"), (int, float)) else start + 8.0
+        spans.append((start, end))
+        t = end
+    return spans
+
+
+def detach_events(path):
+    """retime refuses absolute-time audio; keep each event's position relative to its shot instead."""
+    film = json.loads(path.read_text())
+    events = film.pop("audio", [])
+    spans = windows(film)
+    for event in events:
+        at = float(event.get("start", 0))
+        index = next((i for i, (s, e) in enumerate(spans) if s <= at < e), len(spans) - 1)
+        s, e = spans[index]
+        event["_shot"], event["_ratio"] = index, min(max((at - s) / max(e - s, 1e-6), 0), 1)
+    path.write_text(json.dumps(film, ensure_ascii=False, indent=2))
+    return events
+
+
+def attach_events(path, events):
+    if not events:
+        return
+    film = json.loads(path.read_text())
+    spans = windows(film)
+    for event in events:
+        s, e = spans[min(event.pop("_shot"), len(spans) - 1)]
+        event["start"] = round(s + event.pop("_ratio") * (e - s), 2)
+    film["audio"] = events
+    path.write_text(json.dumps(film, ensure_ascii=False, indent=2))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("project")
@@ -74,11 +110,13 @@ def main():
         # Keep the generated clips next to the source so a re-render does not pay for speech again.
         shutil.copytree(work / "voiceover", source / "voiceover", dirs_exist_ok=True)
     step("retime")
+    shutil.copy2(work / "film.json", work / "film.authored.json")
+    events = detach_events(work / "film.json")
     proposal = work / "film.retimed.json"
     proposal.unlink(missing_ok=True)
     run([BIN, "retime", ".", "--out", proposal.name], cwd=work, env=env)
-    shutil.copy2(work / "film.json", work / "film.authored.json")
     shutil.copy2(proposal, work / "film.json")
+    attach_events(work / "film.json", events)
     step("render")
     run([BIN, "render", ".", "--allow-code", "--quality", "high", "--no-normalize", "--no-asr", "--json"],
         cwd=work, env=env)
