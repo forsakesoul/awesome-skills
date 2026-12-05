@@ -64,6 +64,7 @@ def herdr(*args, raw=False):
 SGR = re.compile(r'\x1b\[[0-9;]*m')
 # A dim Codex placeholder follows the prompt marker; typed text has normal intensity.
 DIM_TEXT = re.compile(r'\x1b\[2m(?:\x1b\[(?:38|48);[0-9;]+m)*[^\x1b]*\x1b\[0m')
+AGY_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[38;2;66;133;244m>\x1b\[0m \x1b\[0m\x1b\[38;2;95;99;104m[^\x1b]+\x1b\[0m$')
 
 
 def empty_composer(kind, screen):
@@ -85,9 +86,19 @@ def empty_composer(kind, screen):
                 return False
             if kind == 'pi':
                 return rows[i-1].startswith('\x1b[0m\x1b[7m ') and not plain[i-1].strip()
+            if kind == 'agy':
+                if i >= 3 and plain[i-3].lstrip().startswith('▸'):
+                    return False
+                below = [r for r in plain[i+1:] if r.strip()]
+                if len(below) > 1 or any(r.lstrip().startswith('└ ') for r in below):
+                    return False
+                return plain[i-1] == '>' or AGY_PLACEHOLDER.fullmatch(rows[i-1]) is not None
             return (rows[i-1] in ('❯\xa0', '❯\xa0\x1b[0m\x1b[7m \x1b[0m')
                     and all(not r.strip() or r.startswith('  ') for r in plain[i+1:]))
     return False
+
+
+AGY_UUID = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
 
 
 def agent(pane):
@@ -97,7 +108,7 @@ def agent(pane):
     identity['session'] = session.get('value')
     # A pane name is a display label (often unset); drift checks still compare it, but only the ids are required.
     require(all(v for k, v in identity.items() if k != 'name'), 'agent identity/session is incomplete')
-    require(value.get('agent') in ['codex', 'claude', 'pi'], 'unsupported agent kind')
+    require(value.get('agent') in SUPPORTED_AGENTS, 'unsupported agent kind')
     require(value.get('agent_status') in ['working', 'idle', 'done'], 'agent is blocked, unknown or has no status')
     require(bool(value.get('cwd')), 'agent cwd is unavailable')
     return value, identity
@@ -122,7 +133,8 @@ def tail(path):
 
 def record_time(record):
     try:
-        return datetime.fromisoformat(record.get('timestamp', '').replace('Z', '+00:00')).timestamp()
+        raw = record.get('timestamp') or record.get('created_at') or ''
+        return datetime.fromisoformat(raw.replace('Z', '+00:00')).timestamp()
     except (ValueError, TypeError):
         return 0
 
@@ -161,6 +173,21 @@ def messages(record, kind):
             return '', ''
         final = role == 'assistant' and (kind != 'pi' or message.get('stopReason') == 'stop')
         return content if role == 'user' else '', content if final else ''
+    elif kind == 'agy':
+        if record.get('status') in ('ERROR', 'CANCELED', 'CANCELLED'):
+            return '', ''
+        rtype = record.get('type')
+        if rtype == 'USER_INPUT':
+            raw = record.get('content') or ''
+            if '<USER_REQUEST>' in raw and '</USER_REQUEST>' in raw:
+                body = raw.split('<USER_REQUEST>', 1)[1].split('</USER_REQUEST>', 1)[0].strip()
+            else:
+                body = raw.strip()
+            if body == '/compact' or body.startswith('/compact '):
+                return '', ''
+            return body, ''
+        if rtype == 'PLANNER_RESPONSE' and not record.get('tool_calls'):
+            return '', record.get('content') or ''
     return '', ''
 
 
@@ -170,6 +197,13 @@ def compaction(record, kind):
     elif kind == 'pi':
         valid = (record.get('type') == 'compaction' and bool(record.get('summary'))
                  and bool(record.get('firstKeptEntryId')))
+    elif kind == 'agy':
+        valid = (record.get('type') == 'CHECKPOINT'
+                 and record.get('status') not in ('ERROR', 'CANCELED', 'CANCELLED')
+                 and isinstance(record.get('step_index'), int)
+                 and bool(record.get('created_at')))
+        return digest(json.dumps({'type': 'CHECKPOINT', 'step_index': record['step_index'],
+                                  'created_at': record['created_at']}, sort_keys=True)) if valid else None
     else:
         valid = record.get('type') == 'system' and record.get('subtype') == 'compact_boundary'
     return digest(json.dumps(record, sort_keys=True)) if valid else None
@@ -186,6 +220,10 @@ def transcript(identity, override):
         candidates = [bound]
     elif override:
         candidates = [Path(override or session)]
+    elif kind == 'agy':
+        require(bool(AGY_UUID.fullmatch(session)), 'unsafe session id')
+        candidate = Path.home() / '.gemini/antigravity-cli/brain' / session / '.system_generated/logs/transcript.jsonl'
+        candidates = [candidate] if candidate.is_file() else []
     else:
         require(all(c.isalnum() or c in '-_' for c in session), 'unsafe session id')
         candidates = list((Path.home() / roots[kind]).rglob('*' + session + '.jsonl'))
@@ -199,6 +237,14 @@ def transcript(identity, override):
     elif kind == 'pi':
         sid = header.get('id')
         require(header.get('type') == 'session' and bool(sid), 'invalid Pi session header')
+    elif kind == 'agy':
+        require(isinstance(header.get('step_index'), int)
+                and header.get('type') in ('USER_INPUT', 'PLANNER_RESPONSE', 'SYSTEM_MESSAGE', 'CHECKPOINT', 'GENERIC'),
+                'invalid agy transcript header')
+        if path.parent.name == 'logs' and path.parent.parent.name == '.system_generated':
+            sid = path.parent.parent.parent.name
+        else:
+            sid = header.get('conversation_id') or session
     else:
         ids = {r.get('sessionId') for r in [header, *tail(path)] if r.get('sessionId')}
         require(len(ids) == 1, 'Claude transcript must identify one session')
@@ -219,8 +265,10 @@ def git_snapshot(cwd):
 # Cross-process contract shared with Nakama (forsakesoul/herdr-nakama, cmd/nakama/compactgate.go):
 # locks/<D>/ marks a compaction window; input/<D>.lock is an flock held by both sides so that
 # "start compacting" and "submit a prompt" never interleave. D is the sha256 of
-# json.dumps({pane_id, terminal_id, session}, sort_keys=True). Change both repos together.
+# json.dumps({pane_id, terminal_id, session}, sort_keys=True). `contract` prints
+# {"input_lock": 1, "agents": [...]}. Change both repos together.
 INPUT_LOCK_CONTRACT = 1
+SUPPORTED_AGENTS = ['claude', 'codex', 'pi', 'agy']
 
 
 def identity_digest(identity):
@@ -285,13 +333,16 @@ def start(args):
     directory = secure_dir(root / request_id)
     try:
         save(directory / 'capsule.json', capsule)
+        tail_records = tail(Path(native))
         request = {'id': request_id, 'identity': identity, 'cwd': str(Path.cwd().resolve()),
                    'transcript': native, 'capsule_sha256': digest(raw),
                    'created_at': time.time(), 'timeout': args.timeout,
                    'ready_marker': 'LONG_TASK_READY:' + request_id, 'lock': str(lock),
                    'git': git_snapshot(str(Path.cwd())),
+                   'previous_step_index': max((r.get('step_index', -1) for r in tail_records
+                                               if isinstance(r.get('step_index'), int)), default=-1),
                    'previous_compactions': list({compaction(r, identity['agent'])
-                                                 for r in tail(Path(native))} - {None})}
+                                                 for r in tail_records} - {None})}
         # Hash the actual serialized capsule; the input may use different whitespace.
         request['capsule_sha256'] = digest((directory / 'capsule.json').read_text())
         save(directory / 'request.json', request)
@@ -334,7 +385,11 @@ def run(args):
         require(identity == request['identity'], 'agent identity changed; recovery was not sent')
         require(Path(value.get('cwd', '')).resolve() == Path(request['cwd']), 'agent cwd changed')
         require(value.get('agent_status') not in ['blocked', 'unknown'], 'agent is blocked or unknown')
-        records = [r for r in tail(native) if record_time(r) >= request['created_at']]
+        if kind == 'agy':
+            prev_step = request.get('previous_step_index', -1)
+            records = [r for r in tail(native) if isinstance(r.get('step_index'), int) and r['step_index'] > prev_step]
+        else:
+            records = [r for r in tail(native) if record_time(r) >= request['created_at']]
         for record in records:
             user, _ = messages(record, kind)
             require(not user.strip() or user.strip() == '/compact', 'new user input arrived; recovery requires reconciliation')
@@ -424,7 +479,7 @@ def main():
     sub.add_parser('contract', help='print the cross-process contract version for callers such as Nakama')
     args = parser.parse_args()
     if args.command == 'contract':
-        print(json.dumps({'input_lock': INPUT_LOCK_CONTRACT}))
+        print(json.dumps({'input_lock': INPUT_LOCK_CONTRACT, 'agents': SUPPORTED_AGENTS}))
         return
     require(os.environ.get('HERDR_ENV') == '1', 'automatic compaction requires HERDR_ENV=1')
     require(args.command != 'start' or 0 < args.timeout <= 600, 'timeout must be in (0, 600] seconds')
