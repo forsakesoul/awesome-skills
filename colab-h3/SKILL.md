@@ -26,7 +26,7 @@ description: 用 google-colab-cli 或 Colab 网页 GPU 和 Drive 中的 MiniMax 
 已安装 `colab`（`uv tool install google-colab-cli`，默认 `oauth2` 存 macOS 钥匙串）时，优先走无头 CLI，无需打开浏览器或手动运行准备笔记本前置单元。
 
 1. **开工前检查**：运行 `colab usage` 与 `colab sessions`，确认余额和是否已有热机（`h3-gpu` 保留已恢复的 40 GB 权重，连续出批次可复用）。并行任务使用 `--config ~/.config/colab-h3/colab-cli-sessions.json` 隔离状态。
-2. **安全传密规则**：本机钥匙串里的 `refresh_token` 和 `client_secret` 留在 Mac；`colab_bridge.py` 只在本地换取短期 `access_token`，通过 `colab upload` 写入一次性远端文件并在读取后立即删除。跳过 `colab exec --env` 传密钥（它会写入 `~/.config/colab-cli/history/*.jsonl`），跳过交互式 `colab drivemount` / `colab auth` / `colab repl`。
+2. **安全传密规则**：本机钥匙串里的 `refresh_token` 和 `client_secret` 留在 Mac；`colab_bridge.py` 只在本地换取短期 `access_token`，通过 `colab upload` 写入一次性远端文件并在读取后立即删除。access token 约 1 小时过期，权重恢复加采样常超过这个时长：`run_h3_cli.py` 在渲染期间每 40 分钟续传一个新令牌到同一路径，远端过期时读取它。跳过 `colab exec --env` 传密钥（它会写入 `~/.config/colab-cli/history/*.jsonl`），跳过交互式 `colab drivemount` / `colab auth` / `colab repl`。
 3. **运行 H3 批次（GPU）**：
    ```sh
    python3 scripts/run_h3_cli.py /tmp/cover-preview.zip --gpu T4 --out ./out
