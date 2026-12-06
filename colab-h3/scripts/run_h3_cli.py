@@ -6,6 +6,7 @@ the 40 GB weights in /content/h3-engine/models are not re-restored across batche
 """
 import argparse
 import hashlib
+import threading
 import uuid
 import zipfile
 from pathlib import Path
@@ -18,6 +19,17 @@ from colab_bridge import (
 )
 
 HERE = Path(__file__).resolve().parent
+RELAY_INTERVAL_SECONDS = 40 * 60  # before the remote's 50-min reuse window ends
+
+
+def relay_drive_tokens(cli, session, remote_token, stop):
+    """Keep a fresh access token at remote_token while the render runs (see drive_cache.open_drive_from_token)."""
+    while not stop.wait(RELAY_INTERVAL_SECONDS):
+        try:
+            cli.upload_secret(session, mint_drive_access_token(), remote_token)
+            print("[colab-h3] 已续传 Drive 短期令牌", flush=True)
+        except Exception as exc:  # the next interval retries; the render itself reports a real expiry
+            print(f"[colab-h3] 续传 Drive 令牌失败：{exc}", flush=True)
 
 
 def main():
@@ -79,20 +91,18 @@ with zipfile.ZipFile(bundle) as archive:
         cli.upload(args.session, HERE / "drive_cache.py", f"{remote_batch}/drive_cache.py")
         cli.upload(args.session, HERE / "render_colab.py", f"{remote_batch}/render_colab.py")
 
-        cli.exec_code(
-            args.session,
-            f"""
-import subprocess, sys
-subprocess.run([
-    sys.executable, {remote_batch + '/render_colab.py'!r},
-    "--scenes", {remote_batch!r},
-    "--drive-folder", {drive_folder!r},
-    "--cache-id", {cache_id!r},
-    "--token-file", {remote_token!r},
-], check=True)
-""",
-            idle_timeout=0,
-        )
+        stop_relay = threading.Event()
+        relay = threading.Thread(target=relay_drive_tokens, args=(cli, args.session, remote_token, stop_relay), daemon=True)
+        relay.start()
+        try:
+            render(cli, args.session, remote_batch, drive_folder, cache_id, remote_token)
+        finally:
+            stop_relay.set()
+            relay.join(timeout=5)
+            try:  # drop an unconsumed relayed token; never mask the render's own error
+                cli.exec_code(args.session, f"import os\nif os.path.exists({remote_token!r}): os.remove({remote_token!r})")
+            except Exception as exc:
+                print(f"[colab-h3] 清理远端令牌文件失败：{exc}", flush=True)
 
         if args.out:
             out_dir = args.out.resolve()
@@ -107,6 +117,23 @@ subprocess.run([
             cli.stop(args.session)
         else:
             print(f"[colab-h3] 已按 --keep 保留热机 {args.session}（用完请执行 colab stop -s {args.session}）")
+
+
+def render(cli, session, remote_batch, drive_folder, cache_id, remote_token):
+    cli.exec_code(
+        session,
+        f"""
+import subprocess, sys
+subprocess.run([
+    sys.executable, {remote_batch + '/render_colab.py'!r},
+    "--scenes", {remote_batch!r},
+    "--drive-folder", {drive_folder!r},
+    "--cache-id", {cache_id!r},
+    "--token-file", {remote_token!r},
+], check=True)
+""",
+        idle_timeout=0,
+    )
 
 
 if __name__ == "__main__":

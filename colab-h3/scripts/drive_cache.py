@@ -86,18 +86,46 @@ def consume_secret_file(path):
     return value
 
 
+TOKEN_REUSE_SECONDS = 50 * 60  # Google access tokens live ~60 min
+RELAY_WAIT_SECONDS = 15 * 60
+
+
 def open_drive_from_token(token=None, token_file=None):
-    """Build a Google Drive v3 files() client from a short-lived access token."""
+    """Build a Google Drive v3 files() client from a short-lived access token.
+
+    With token_file, an expired token is replaced by the next one the local runner
+    relays to the same path: the refresh token never leaves the Mac, and weight
+    restore plus sampling can run well past one token's lifetime.
+    """
     if not token and token_file:
         token = consume_secret_file(token_file)
     if not token:
         token = os.environ.pop("COLAB_H3_DRIVE_TOKEN", "").strip()
     if not token:
         raise RuntimeError("Missing Drive access token for headless Colab execution.")
+    from datetime import datetime, timedelta, timezone
+    from time import sleep
+
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
-    creds = Credentials(token=token)
+    def reuse_until():
+        # google-auth compares expiry as naive UTC.
+        return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=TOKEN_REUSE_SECONDS)
+
+    class RelayCredentials(Credentials):
+        def refresh(self, request):
+            if not token_file:
+                raise RuntimeError("Drive access token expired and no relay file is configured.")
+            deadline = monotonic() + RELAY_WAIT_SECONDS
+            while not Path(token_file).exists():
+                if monotonic() > deadline:
+                    raise RuntimeError("Drive access token expired; no fresh token was relayed.")
+                sleep(5)
+            self.token = consume_secret_file(token_file)
+            self.expiry = reuse_until()
+
+    creds = RelayCredentials(token=token, expiry=reuse_until())
     service = build("drive", "v3", credentials=creds, cache_discovery=False)
     return service.files()
 
