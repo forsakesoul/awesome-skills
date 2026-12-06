@@ -25,14 +25,18 @@ description: 用 google-colab-cli 或 Colab 网页 GPU 和 Drive 中的 MiniMax 
 
 已安装 `colab`（`uv tool install google-colab-cli`，默认 `oauth2` 存 macOS 钥匙串）时，优先走无头 CLI，无需打开浏览器或手动运行准备笔记本前置单元。
 
+Drive 凭据来自自建的 Google OAuth 客户端（只申请 `drive.file`）。该客户端在 Google Auth Platform 的「目标对象」里停在「测试」状态时，refresh token 7 天后失效，换取 access token 会报 `invalid_grant`：把应用发布为正式版（需先在「品牌」里填主页、隐私政策链接与授权网域，本 Skill 的隐私页为 https://forsakesoul.github.io/awesome-skills/colab-h3-privacy.html），再重新授权一次，把新的 refresh token 写回钥匙串。
+
 1. **开工前检查**：运行 `colab usage` 与 `colab sessions`，确认余额和是否已有热机（`h3-gpu` 保留已恢复的 40 GB 权重，连续出批次可复用）。并行任务使用 `--config ~/.config/colab-h3/colab-cli-sessions.json` 隔离状态。
 2. **安全传密规则**：本机钥匙串里的 `refresh_token` 和 `client_secret` 留在 Mac；`colab_bridge.py` 只在本地换取短期 `access_token`，通过 `colab upload` 写入一次性远端文件并在读取后立即删除。access token 约 1 小时过期，权重恢复加采样常超过这个时长：`run_h3_cli.py` 在渲染期间每 40 分钟续传一个新令牌到同一路径，远端过期时读取它。跳过 `colab exec --env` 传密钥（它会写入 `~/.config/colab-cli/history/*.jsonl`），跳过交互式 `colab drivemount` / `colab auth` / `colab repl`。
 3. **运行 H3 批次（GPU）**：
    ```sh
-   python3 scripts/run_h3_cli.py /tmp/cover-preview.zip --gpu T4 --out ./out
+   python3 scripts/run_h3_cli.py /tmp/cover-preview.zip --out ./out   # 默认 --gpu L4
    ```
+   - **GPU 选 L4**（24 GB，约 2.7 计算单元/小时）。实测一个 107 帧镜头含权重恢复全程约 35 分钟、约 1.6 单元。T4（16 GB）要动态换入权重，采样约 117 秒/步，加约 34 分钟恢复，全程超过 1 小时，省不了钱。新建 L4 偶尔报 HTTP 503（暂无资源），重跑即可。
    - 连续出下一批时加 `--keep` 保留 40 GB 权重热机；结束后务必 `colab stop -s h3-gpu`。
-   - 采样过程自动每 30 秒打印 `H3_PROGRESS`；也可通过 `colab ssh -s h3-gpu -- tail -n 30 /content/h3-engine.log` 查看详细步数，或 `colab url -s h3-gpu --open` 在浏览器接管同一会话。
+   - 本机日志只有提交、续传令牌和下载回执：远端渲染的输出（含每 30 秒的 `H3_PROGRESS`）不回传，长时间无输出不代表卡住。查进度用 `colab ssh -s h3-gpu -i <私钥> -- tail -n 30 /content/h3-engine.log`（不带 `-i` 会报 no SSH public key；可在 `~/.ssh/config` 配一个用 `colab ssh --proxy-mode` 的主机别名），看 `du -sh /content/h3-engine`（约 38 GB 表示权重已恢复）和 `nvidia-smi`；也可 `colab url -s h3-gpu --open` 在浏览器接管同一会话。
+   - 同一运行时同时只允许一条 `colab ssh`，第二条报 HTTP 429：先关掉自己开的其他监控或 ssh 再连。渲染占用内核时 `colab exec` 插不进去，`colab upload` 可以。
 4. **运行 motion-use 讲解片（CPU 高内存）**：
    ```sh
    python3 scripts/run_explainer_cli.py ./my-explainer --out ./out \
@@ -62,7 +66,7 @@ runpy.run_path(
 
 ## 监控、验收与暂停
 
-- **运行状态**：`H3_RENDER` 表示已提交，`H3_PROGRESS` 与 `/content/h3-engine.log` 记录采样进度。Drive 同名异内容会报错，修改素材或参数后换批次名。
+- **运行状态**：`H3_RENDER` 表示已提交，远端的 `H3_PROGRESS` 与 `/content/h3-engine.log` 记录采样进度（查看方式见上）。Drive 同名异内容会报错，修改素材或参数后换批次名。
 - **成品验收**：每个 H3 镜头核对 MP4 与 PNG（取自 3/4 处）两条 `H3_DRIVE_VERIFIED` 及 MD5；用 `ffprobe` 检查尺寸、帧数、帧率、时长与音轨，抽查首、中、尾帧动作与文字，明确交代偏离提示词之处。
 - **批次记录**：记录来源、工作流、种子、成品路径、实测结果与重试情况；输出只引用本批次已验证成品，参考帧另列。
 - **暂停与释放**：暂停时先核对已持久化的 Drive 回执，再执行 `colab stop -s <name>`（或网页「管理会话」停止），并用 `colab sessions` 确认已释放。记录已完成、中止与未开始镜头，恢复时只打包缺失的 JSON。
