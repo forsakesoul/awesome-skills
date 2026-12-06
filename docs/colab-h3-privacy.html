@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ComfyUI Drive Cache — Privacy Policy</title>
+<style>body{max-width:720px;margin:40px auto;padding:0 20px;font:16px/1.6 -apple-system,system-ui,sans-serif;color:#222}h1{font-size:1.6em}h2{margin-top:2em}</style>
+</head>
+<body>
+<h1>ComfyUI Drive Cache — Privacy Policy</h1>
+<p>ComfyUI Drive Cache is the Google OAuth client used by the <a href="https://github.com/forsakesoul/awesome-skills/tree/main/colab-h3">colab-h3</a> skill. It lets the person running the skill cache model weights and save rendered videos in their own Google Drive.</p>
+<ul>
+<li>It requests only the <code>drive.file</code> scope: access to files and folders this app created or that you opened with it. It cannot see the rest of your Drive.</li>
+<li>The refresh token is stored on your own computer (the macOS Keychain). Short-lived access tokens are minted locally and passed only to your own Google Colab runtime for the duration of a job.</li>
+<li>No data is sent to the author or to any third party. There is no server, analytics or tracking.</li>
+<li>You can revoke access at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+</ul>
+
+<h2 lang="zh-CN">中文</h2>
+<div lang="zh-CN">
+<p>ComfyUI Drive Cache 是 <a href="https://github.com/forsakesoul/awesome-skills/tree/main/colab-h3">colab-h3</a> 使用的 Google OAuth 客户端，用于把模型权重缓存和渲染出的视频保存到使用者自己的 Google Drive。</p>
+<ul>
+<li>只申请 <code>drive.file</code> 权限：只能访问本应用创建或经你用本应用打开的文件和文件夹，看不到 Drive 里的其他内容。</li>
+<li>refresh token 保存在你自己电脑的 macOS 钥匙串里；短期 access token 在本机换取，只在任务期间交给你自己的 Google Colab 运行时。</li>
+<li>不向作者或任何第三方发送数据，没有服务器、统计或追踪。</li>
+<li>随时可以在 <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a> 撤销授权。</li>
+</ul>
+</div>
+</body>
+</html>
