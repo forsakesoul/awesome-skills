@@ -5,15 +5,18 @@ Supports two modes:
    python3 archive_drive.py "/content/drive/MyDrive/<project>/<work>/v7 · <note> · <commit>" FILE [FILE ...]
 2. Headless Drive API mode (google-colab-cli, no interactive drive.mount):
    python3 archive_drive.py --api --folder-path "<project>/<work>/v7 · <note> · <commit>" \
-     [--cache-id ID | --cache-name NAME] [--token-file PATH] FILE [FILE ...]
+     [--cache-id ID | --cache-name NAME] [--token-file PATH] [--resume] FILE [FILE ...]
 
 The version folder must not exist yet, so earlier versions and their links stay untouched.
+--resume continues an interrupted API upload: the folder may exist only if every file in it
+is one of FILE and matches it by MD5; files already there are skipped.
 """
 import argparse
 import hashlib
 import json
 import mimetypes
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -54,7 +57,11 @@ def archive_fuse(target, files):
     print("ARCHIVE-VERIFIED", target)
 
 
-def archive_api(folder_path, files, *, cache_id=None, cache_name=None, token_file=None):
+# httplib2 has no read timeout of its own; the 60 s default cut off a 145 MB upload mid-chunk.
+UPLOAD_SOCKET_TIMEOUT = 900
+
+
+def archive_api(folder_path, files, *, cache_id=None, cache_name=None, token_file=None, resume=False):
     here = str(Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
@@ -65,6 +72,7 @@ def archive_api(folder_path, files, *, cache_id=None, cache_name=None, token_fil
     if not parts:
         raise ValueError("folder-path must contain at least one folder segment")
 
+    socket.setdefaulttimeout(UPLOAD_SOCKET_TIMEOUT)
     api = drive_cache.open_drive_from_token(token_file=token_file)
     cache = drive_cache.DriveModelCache(
         api,
@@ -76,9 +84,19 @@ def archive_api(folder_path, files, *, cache_id=None, cache_name=None, token_fil
     for segment in parts[:-1]:
         parent = drive_cache.drive_folder(api, parent, segment, create=True)
     leaf = parts[-1]
-    if drive_cache.drive_find(api, parent, leaf, f"mimeType = '{drive_cache.FOLDER_MIME}'"):
-        raise FileExistsError(f"Drive version folder already exists: {folder_path}")
-    target_id = drive_cache.drive_folder(api, parent, leaf, create=True)
+    existing = drive_cache.drive_find(api, parent, leaf, f"mimeType = '{drive_cache.FOLDER_MIME}'")
+    if existing and not resume:
+        raise FileExistsError(f"Drive version folder already exists: {folder_path} (pass --resume to continue an interrupted upload)")
+    if existing:
+        target_id = existing["id"]
+        wanted = {f.name: drive_cache.file_md5(f) for f in files}
+        page = api.list(q=f"'{target_id}' in parents and trashed = false", pageSize=1000,
+                        fields="files(name,md5Checksum)").execute(num_retries=4)
+        for item in page.get("files", []):
+            if wanted.get(item["name"]) != item.get("md5Checksum"):
+                raise FileExistsError(f"Drive version folder holds a file outside this upload: {item['name']}")
+    else:
+        target_id = drive_cache.drive_folder(api, parent, leaf, create=True)
 
     report = {}
     for f in files:
@@ -107,6 +125,7 @@ def main():
     ap.add_argument("--cache-id", default=None)
     ap.add_argument("--cache-name", default=None)
     ap.add_argument("--token-file", default=None)
+    ap.add_argument("--resume", action="store_true", help="Continue an interrupted upload into its own folder")
     ap.add_argument("files", nargs="+", type=Path)
     a = ap.parse_args()
     archive_api(
@@ -115,6 +134,7 @@ def main():
         cache_id=a.cache_id,
         cache_name=a.cache_name,
         token_file=a.token_file,
+        resume=a.resume,
     )
 
 

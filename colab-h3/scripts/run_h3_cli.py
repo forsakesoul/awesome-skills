@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--drive-folder", default=None, help="Drive output folder name under cache root (default: 'H3 <stem>')")
     ap.add_argument("--out", type=Path, default=None, help="Optional local directory to download rendered MP4/PNG")
     ap.add_argument("--session", default="h3-gpu", help="Colab CLI session name")
-    ap.add_argument("--gpu", default="T4", help="Accelerator for new session (T4, L4, A100, H100)")
+    ap.add_argument("--gpu", default="L4", help="Accelerator for new session (L4 recommended; T4, A100, H100)")
     ap.add_argument("--high-mem", action="store_true", help="Request high-RAM machine shape")
     ap.add_argument("--keep", action="store_true", help="Keep GPU session alive after rendering (warm 40 GB cache)")
     ap.add_argument("--cli-config", type=Path, default=DEFAULT_CLI_CONFIG)
