@@ -13,7 +13,7 @@ python3 scripts/run_explainer_cli.py ./my-explainer --out ./deliver \
 - **高内存 CPU 提速**：默认申请 `--high-mem`（8 核高内存 4K 90 秒约 8 分钟；普通 2 核约 35 分钟），完成后自动 `colab stop` 释放运行时；需要连续重渲再加 `--keep`。
 - **无 `files.upload/download` 坑**：CLI 通过 Contents API 传几 MB 工程 zip 并拉回成片、封面、分镜图、验收记录和重排后的 `film.json`，彻底避开网页上传改名 `(1)` 与大下载静默失败。
 - **Drive API 归档**：指定 `--archive-drive` 时，Colab VM 内直接调 `scripts/archive_drive.py --api` 建新版本目录（目录已存在直接报错，保留旧版与旧链接；上传中断后加 `--resume` 续传，只在该目录里全是本次文件且 MD5 一致时接着传），上传后按服务端 `md5Checksum` 校验，无需交互式 `drive.mount`。在本机归档时同样可用：`uv run --with google-api-python-client --with google-auth python archive_drive.py --api …`，令牌文件由 `colab_bridge.mint_drive_access_token()` 换取后写入 0600 临时文件。
-- **配音密钥策略**：工程已带 `voiceover/<lang>/<shot>.mp3` 时云端直接跳过配音（零密钥出本机）；缺少配音时，本机通过一次性远端文件传入 `AZURE_SPEECH_KEY`（读后即删，不走会记入 `history.jsonl` 的 `colab exec --env`），合成后的音频随版本保留。
+- **配音密钥策略**：工程已带 `voiceover/<lang>/<shot>.mp3` 时云端直接跳过配音（零密钥出本机）；缺少配音时默认 `--tts auto`（有 `AZURE_SPEECH_KEY` 则经一次性远端文件走 Azure，未配置时自动使用免费 **Kokoro-82M (`zm_yunxi`)** 在 CPU 端合成，内置中文句号换行防截断与 `API`/`GPU`/`GB` 读法适配，也可用 `--tts kokoro` 显式指定）。合成后的音频随版本保留。
 
 ## 网页笔记本兜底（挂载 Drive FUSE）
 
