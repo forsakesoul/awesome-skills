@@ -1,0 +1,100 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "colab-h3" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import render_explainer  # noqa: E402
+import run_explainer_cli  # noqa: E402
+import tts_kokoro  # noqa: E402
+
+
+class TestKokoroTextNormalization(unittest.TestCase):
+    def test_splits_chinese_sentences_and_adapts_acronyms(self):
+        src = "大家好，今天是2026年12月7日。通过 API 在 GPU 上占用 3.5 GB 显存。结束！"
+        out = tts_kokoro.normalize_kokoro_text(src)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0], "大家好，今天是2026年12月7日。")
+        self.assertIn("诶批艾", lines[1])
+        self.assertIn("吉批优", lines[1])
+        self.assertIn("3.5 吉比", lines[1])
+        self.assertNotIn("API", out)
+        self.assertNotIn("GPU", out)
+        self.assertNotIn("GB", out)
+
+    def test_collect_missing_clips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "voiceover" / "zh").mkdir(parents=True)
+            (proj / "voiceover" / "zh" / "s1.mp3").write_bytes(b"ok")
+            (proj / "film.json").write_text(
+                json.dumps({
+                    "languages": ["zh"],
+                    "shots": [
+                        {"id": "s1", "narration": "第一句。"},
+                        {"id": "s2", "narration": "第二句。"},
+                        {"id": "s3"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            missing = tts_kokoro.collect_missing_clips(proj)
+            self.assertEqual(len(missing), 1)
+            self.assertEqual(missing[0]["shot_id"], "s2")
+            self.assertEqual(missing[0]["lang"], "zh")
+
+
+class TestExplainerCliTtsFallback(unittest.TestCase):
+    def test_auto_mode_allows_missing_azure_key_and_uploads_kokoro(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "demo"
+            out_dir = Path(tmp) / "out"
+            proj.mkdir()
+            (proj / "film.json").write_text(
+                json.dumps({"languages": ["zh"], "shots": [{"id": "s1", "narration": "测试。"}]}),
+                encoding="utf-8",
+            )
+            fake_cli = mock.MagicMock()
+            fake_cli.ensure_session.return_value = True
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                 mock.patch.object(run_explainer_cli, "ColabCLI", return_value=fake_cli), \
+                 mock.patch.object(sys, "argv", ["run_explainer_cli.py", str(proj), "--out", str(out_dir)]):
+                run_explainer_cli.main()
+
+            uploaded_scripts = [Path(c.args[2]).name for c in fake_cli.upload.call_args_list]
+            self.assertIn("tts_kokoro.py", uploaded_scripts)
+            fake_cli.upload_secret.assert_not_called()
+            exec_code = fake_cli.exec_code.call_args_list[1].args[1]
+            self.assertIn('"--tts", \'auto\'', exec_code)
+            self.assertIn('"--tts-voice", \'zm_yunxi\'', exec_code)
+
+    def test_azure_mode_still_requires_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "demo"
+            out_dir = Path(tmp) / "out"
+            proj.mkdir()
+            (proj / "film.json").write_text(
+                json.dumps({"languages": ["zh"], "shots": [{"id": "s1", "narration": "测试。"}]}),
+                encoding="utf-8",
+            )
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                 mock.patch.object(run_explainer_cli, "ColabCLI"), \
+                 mock.patch.object(sys, "argv", ["run_explainer_cli.py", str(proj), "--out", str(out_dir), "--tts", "azure"]):
+                with self.assertRaises(RuntimeError):
+                    run_explainer_cli.main()
+
+
+class TestRenderExplainerTtsDispatch(unittest.TestCase):
+    def test_read_azure_key_non_required_returns_empty(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(render_explainer.read_azure_key(required=False), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

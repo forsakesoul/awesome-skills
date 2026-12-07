@@ -43,6 +43,7 @@ Drive 凭据来自自建的 Google OAuth 客户端（只申请 `drive.file`）�
      --archive-drive "<project>/<work>/v1 · <note> · <commit>"
    ```
    - 默认申请 `--high-mem` CPU，在云端安装依赖、渲染、响度处理、两遍压制到目标体积并直接通过 Drive API 校验归档，下载成片后自动 `colab stop`。
+   - 缺少 `voiceover/` 音频时默认 `--tts auto`：已配置 `AZURE_SPEECH_KEY` 时走 Azure Speech，未配置时自动降级为免费本地模型 **Kokoro-82M**（`--tts-voice zm_yunxi`，复用 Drive `/content/drive/MyDrive/TTS-Model-Cache/Kokoro-82M` 或自动拉取，无需 API Key 与 GPU），也可用 `--tts kokoro` 强制指定。
 
 ### 网页笔记本兜底（未用 `colab` CLI 时）
 
