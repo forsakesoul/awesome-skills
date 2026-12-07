@@ -89,7 +89,7 @@ def attach_events(path, events):
     path.write_text(json.dumps(film, ensure_ascii=False, indent=2))
 
 
-def read_azure_key(key_file=None):
+def read_azure_key(key_file=None, required=True):
     if key_file:
         path = Path(key_file)
         value = path.read_text(encoding="utf-8").strip()
@@ -102,8 +102,17 @@ def read_azure_key(key_file=None):
     env_key = os.environ.get("AZURE_SPEECH_KEY", "").strip()
     if env_key:
         return env_key
-    from google.colab import userdata
-    return userdata.get("AZURE_SPEECH_KEY")
+    try:
+        from google.colab import userdata
+        secret_val = (userdata.get("AZURE_SPEECH_KEY") or "").strip()
+        if secret_val:
+            return secret_val
+    except Exception:
+        if required:
+            raise
+    if required:
+        raise RuntimeError("AZURE_SPEECH_KEY not configured")
+    return ""
 
 
 def main():
@@ -113,6 +122,9 @@ def main():
     ap.add_argument("--target-mb", type=float, default=5.0)
     ap.add_argument("--region", default="japanwest")
     ap.add_argument("--azure-key-file", default=None)
+    ap.add_argument("--tts", choices=("auto", "kokoro", "azure"), default="auto")
+    ap.add_argument("--tts-voice", default="zm_yunxi")
+    ap.add_argument("--kokoro-model-dir", default=None)
     a = ap.parse_args()
     source, out = Path(a.project), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -124,10 +136,23 @@ def main():
 
     env = dict(os.environ, PATH="/root/.local/bin:" + os.environ["PATH"], AZURE_SPEECH_REGION=a.region)
     if narration_missing(work):
-        env["AZURE_SPEECH_KEY"] = read_azure_key(a.azure_key_file)
-        step("voiceover")
-        run([BIN, "voiceover", "."], cwd=work, env=env)
-        env.pop("AZURE_SPEECH_KEY", None)
+        use_azure = a.tts == "azure"
+        az_key = ""
+        if a.tts in ("auto", "azure"):
+            az_key = read_azure_key(a.azure_key_file, required=use_azure)
+        elif a.azure_key_file:
+            Path(a.azure_key_file).unlink(missing_ok=True)
+        if az_key:
+            env["AZURE_SPEECH_KEY"] = az_key
+            step("voiceover (azure)")
+            run([BIN, "voiceover", "."], cwd=work, env=env)
+            env.pop("AZURE_SPEECH_KEY", None)
+        else:
+            import tts_kokoro
+            step(f"voiceover (kokoro:{a.tts_voice})")
+            tts_kokoro.synthesize_project_voiceover(
+                work, voice=a.tts_voice, model_dir=a.kokoro_model_dir
+            )
         # Keep the generated clips next to the source so a re-render does not pay for speech again.
         shutil.copytree(work / "voiceover", source / "voiceover", dirs_exist_ok=True)
     elif a.azure_key_file:

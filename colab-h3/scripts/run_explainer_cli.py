@@ -70,6 +70,8 @@ def main():
     ap.add_argument("--no-high-mem", action="store_true", help="Use standard CPU instead of high-RAM CPU")
     ap.add_argument("--target-mb", type=float, default=5.0)
     ap.add_argument("--region", default="japanwest")
+    ap.add_argument("--tts", choices=("auto", "kokoro", "azure"), default="auto", help="TTS backend when voiceover is missing (default: auto -> Azure if key set, else Kokoro-82M)")
+    ap.add_argument("--tts-voice", default="zm_yunxi", help="Kokoro voice id when --tts uses kokoro (default: zm_yunxi)")
     ap.add_argument("--azure-key-env", default="AZURE_SPEECH_KEY", help="Local env var holding Azure Speech key if narration is missing")
     ap.add_argument("--archive-drive", default=None, help="Relative Drive version folder path under cache root (must not exist yet)")
     ap.add_argument("--keep", action="store_true", help="Keep Colab session alive after completion")
@@ -90,12 +92,14 @@ def main():
         bundle = Path(tmp) / f"{name}.zip"
         film, bundle_sha = pack_project(project_dir, bundle)
         needs_tts = narration_missing(project_dir, film)
-        azure_key = os.environ.get(args.azure_key_env, "").strip() if needs_tts else ""
-        if needs_tts and not azure_key:
+        azure_key = os.environ.get(args.azure_key_env, "").strip() if (needs_tts and args.tts in ("auto", "azure")) else ""
+        if needs_tts and args.tts == "azure" and not azure_key:
             raise RuntimeError(
-                f"工程缺少旁白音频且本地环境变量 {args.azure_key_env} 未设置。"
-                "请先在本机完成 motion-use voiceover，或提供该环境变量后重试。"
+                f"工程缺少旁白音频且 --tts=azure，但本地环境变量 {args.azure_key_env} 未设置。"
+                "请设置该环境变量、改用 --tts kokoro，或先在本机完成 motion-use voiceover。"
             )
+        if needs_tts and not azure_key:
+            print(f"[colab-h3] 未配置 {args.azure_key_env}，将使用免费本地模型 Kokoro-82M ({args.tts_voice}) 合成旁白")
 
         print(f"[colab-h3] 打包完成：{bundle.name} ({bundle.stat().st_size / 1024:.1f} KiB, sha256={bundle_sha[:12]}…)")
         created = cli.ensure_session(args.session, high_mem=not args.no_high_mem)
@@ -109,7 +113,7 @@ def main():
                 f"    (Path({remote_root!r}) / sub).mkdir(parents=True, exist_ok=True)\n",
             )
             cli.upload(args.session, bundle, f"{remote_root}/project.zip")
-            scripts_to_upload = ["render_explainer.py", "finish_video.py", "storyboard.py"]
+            scripts_to_upload = ["render_explainer.py", "tts_kokoro.py", "finish_video.py", "storyboard.py"]
             if args.archive_drive:
                 scripts_to_upload.extend(["drive_cache.py", "archive_drive.py"])
             for script_name in scripts_to_upload:
@@ -145,6 +149,8 @@ cmd = [
     str(project), str(out),
     "--target-mb", {str(args.target_mb)!r},
     "--region", {args.region!r},
+    "--tts", {args.tts!r},
+    "--tts-voice", {args.tts_voice!r},
 ]
 if {remote_az_key!r}:
     cmd.extend(["--azure-key-file", {remote_az_key!r}])
