@@ -16,6 +16,19 @@
 
 `start` 在 `compactions/input/<D>.lock` 上持有 flock 时才创建压缩锁 `compactions/locks/<D>/`，`D` 为 `json.dumps({pane_id, terminal_id, session}, sort_keys=True)` 的 sha256。Nakama 投递前在同一把锁内检查压缩锁，所以"开始压缩"与"提交 prompt"不会交错；锁文件不删除，持有者退出时由内核释放。输入锁被占用超过 10 秒时 `start` 报 `input lock busy` 并且不建压缩锁，稍后重试即可。`compact.py contract` 输出契约版本与支持的引擎列表（`{"input_lock": 1, "agents": ["claude", "codex", "pi", "agy"]}`），供调用方确认已安装的版本支持互斥及对应引擎。修改锁路径、摘要或语义须与 Nakama 同步。
 
+## Nakama 自动压缩的安装要求
+
+Nakama 只执行可信安装里的 `contract`，并且要求成员引擎能加载到的每一份 long-task 都可信；否则 `auto_compact` 显示 disabled，原因写在括号里。
+
+- **安装位置**：装在用户级目录。Claude Code 用 `~/.claude/skills`（随 `CLAUDE_CONFIG_DIR` 变化），Codex 用 `~/.codex/skills`（随 `CODEX_HOME`）或 `~/.agents/skills`，agy 用 `~/.gemini/config/skills` 或 `~/.agents/skills`。也可以用 `NAKAMA_LONG_TASK_DIR` 指定一份。用 `skills` 安装时要加 `-g`。
+- **副本**：项目目录（启动目录到 Git 根）、插件或引擎配置声明的目录里，只要还有一份 long-task，就判为 `long_task_untrusted_copy`，即使内容和用户级安装完全相同。删掉项目内的副本即可恢复。
+- **无法确认的来源**：来源目录读不到，或引擎配置里有 Nakama 不解析的 Skill 来源（如 agy 的 `skills.json`）时，判为 `long_task_coverage_unproven`。
+- **`agents` 字段**：必须是字符串数组。缺少该字段时按旧版处理；为 `null` 或其他值时视为不支持任何引擎，判为 `long_task_no_engine`。
+- **contract 执行**：Nakama 以 `python3 -I` 运行，限时 5 秒。以退出码 2 结束按不支持 `contract` 的旧版处理；超时、其他失败或输出不是 JSON 时判为 `long_task_contract_failed`。
+- **不在判定范围内**：会话中 `/add-dir`、启动参数临时加入的 Skill 目录。
+
+`nakama status` 会在 Owner、Advisor 行下方用 `long_task=` 列出找到的全部安装；导致拒绝的那份标有 `(untrusted)` 或 `(unproven)`。
+
 ## 执行
 
 1. 先收束本角色工具和写入，确认没有尚在运行的命令/子任务。读取当前有效职责、交接、最新消息和取消记录，按[checkpoint 模板](checkpoint.md)整理最小恢复内容。保留角色、任务编号、角色实例、有效交接版本、原执行请求、消息计数和待回报状态；没有的写不适用，不编造。Owner / Advisor 的只读职责、Worker 的唯一 writer、已获授权和未执行验收必须保留。不要复制初始化等待指令或整段历史日志。
