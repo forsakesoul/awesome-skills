@@ -64,6 +64,9 @@ def herdr(*args, raw=False):
 SGR = re.compile(r'\x1b\[[0-9;]*m')
 # A dim Codex placeholder follows the prompt marker; typed text has normal intensity.
 DIM_TEXT = re.compile(r'\x1b\[2m(?:\x1b\[(?:38|48);[0-9;]+m)*[^\x1b]*\x1b\[0m')
+# Codex's default theme leaves padding unstyled; codex 0.174 draws a full-width rule above and below the prompt row.
+DEFAULT_CODEX_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[1m›\x1b\[0m \x1b\[0m\x1b\[2m[^\x1b]+\x1b\[0m$')
+BORDERED_CODEX_EMPTY = re.compile(r'^\x1b\[0m\x1b\[1m›(?: \x1b\[0m|\x1b\[0m \x1b\[0m)\x1b\[2m[^\x1b]+\x1b\[0m$')
 AGY_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[38;2;66;133;244m>\x1b\[0m \x1b\[0m\x1b\[38;2;95;99;104m[^\x1b]+\x1b\[0m$')
 
 
@@ -71,10 +74,16 @@ def empty_composer(kind, screen):
     rows = screen.replace('\r\n', '\n').split('\n')
     plain = [SGR.sub('', row).rstrip('\r') for row in rows]
     if kind == 'codex':
+        footer = lambda start: all(not r.strip() or r.startswith('  ') for r in plain[start:])
         for i in reversed(range(1, len(rows))):
             if plain[i].startswith('›'):
-                return (i + 1 < len(rows) and not plain[i-1].strip() and not plain[i+1].strip()
-                        and all(not r.strip() or r.startswith('  ') for r in plain[i+2:])
+                if i + 1 < len(rows) and re.fullmatch('─{3,}', plain[i-1]) and re.fullmatch('─{3,}', plain[i+1]):
+                    return BORDERED_CODEX_EMPTY.fullmatch(rows[i]) is not None and footer(i + 2)
+                if i + 1 >= len(rows) or plain[i-1].strip() or plain[i+1].strip():
+                    return False
+                if DEFAULT_CODEX_PLACEHOLDER.fullmatch(rows[i]):
+                    return footer(i + 2)
+                return (footer(i + 2)
                         and '\x1b[1m' in rows[i] and DIM_TEXT.search(rows[i]) is not None
                         and '\x1b[48;' in rows[i+1]
                         and SGR.sub('', DIM_TEXT.sub('', rows[i])).strip() == '›')
