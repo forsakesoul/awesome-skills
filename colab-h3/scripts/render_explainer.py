@@ -150,9 +150,16 @@ def main():
         else:
             import tts_kokoro
             step(f"voiceover (kokoro:{a.tts_voice})")
-            tts_kokoro.synthesize_project_voiceover(
-                work, voice=a.tts_voice, model_dir=a.kokoro_model_dir
-            )
+            # Run Kokoro as motion-use's command bridge so the clips get a narration manifest
+            # (retime refuses unmanifested audio) and film.json records the voice actually used.
+            film_path = work / "film.json"
+            film = json.loads(film_path.read_text(encoding="utf-8"))
+            film["voiceover"] = {**film.get("voiceover", {}), **tts_kokoro.command_voiceover(
+                tts_kokoro.ensure_kokoro_python(), a.tts_voice, film.get("languages", ["zh"]))}
+            film_path.write_text(json.dumps(film, ensure_ascii=False, indent=2), encoding="utf-8")
+            if a.kokoro_model_dir:
+                env["KOKORO_MODEL_DIR"] = a.kokoro_model_dir
+            run([BIN, "voiceover", ".", "--allow-code"], cwd=work, env=env)
         # Keep the generated clips next to the source so a re-render does not pay for speech again.
         shutil.copytree(work / "voiceover", source / "voiceover", dirs_exist_ok=True)
     elif a.azure_key_file:
