@@ -62,6 +62,38 @@ class TestKokoroTextNormalization(unittest.TestCase):
             missing = tts_kokoro.collect_missing_clips(proj)
             self.assertEqual([(m["lang"], m["text"]) for m in missing], [("zh", "第一句。")])
 
+    def test_narration_parts_accepts_string_object_and_per_language(self):
+        parts = tts_kokoro.narration_parts
+        self.assertEqual(parts("你好。", "zh"), ("你好。", "你好。"))
+        self.assertEqual(parts({"say": "那卡玛", "text": "Nakama"}, "zh"), ("那卡玛", "Nakama"))
+        self.assertEqual(parts({"zh": {"say": "那卡玛", "text": "Nakama"}}, "zh"), ("那卡玛", "Nakama"))
+        self.assertEqual(parts({"zh": "你好。"}, "zh"), ("你好。", "你好。"))
+        self.assertEqual(parts({"zh": "你好。"}, "en"), ("", ""))
+
+    def test_collect_missing_clips_speaks_say_and_carries_lexicon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "film.json").write_text(json.dumps({
+                "languages": ["zh"], "voiceover": {"lexicon": {"Herdr": "赫德里"}},
+                "shots": [{"id": "s1", "narration": {"zh": {"say": "在 Herdr 里。", "text": "在 Herdr 里。"}}}],
+            }), encoding="utf-8")
+            (clip,) = tts_kokoro.collect_missing_clips(proj)
+            self.assertEqual(clip["text"], "在 Herdr 里。")
+            self.assertEqual(clip["lexicon"], {"Herdr": "赫德里"})
+
+    def test_lexicon_replaces_whole_words_longest_first_and_keeps_builtins(self):
+        out = tts_kokoro.normalize_kokoro_text(
+            "Herdr 与 Herdr2 用 API。", {"Herdr": "赫德里", "Herdr2": "赫德里二"})
+        self.assertEqual(out, "赫德里 与 赫德里二 用 诶批艾。")
+        self.assertEqual(tts_kokoro.normalize_kokoro_text("Herdr。"), "Herdr。")
+
+    def test_storyboard_note_reads_subtitle_text_of_object_narration(self):
+        import storyboard
+        narration = {"zh": {"say": "那卡玛", "text": "Nakama"}}
+        self.assertEqual(storyboard.caption_text(narration), "Nakama")
+        self.assertEqual(storyboard.caption_text("纯字符串"), "纯字符串")
+        self.assertEqual(storyboard.caption_text(None), "")
+
     def test_command_voiceover_points_motion_use_at_bridge(self):
         vo = tts_kokoro.command_voiceover("/venv/bin/python", "zm_yunxi", ["zh"])
         self.assertEqual(vo["engine"], "command")

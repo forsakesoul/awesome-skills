@@ -13,6 +13,13 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 
+def caption_text(narration):
+    """Subtitle text of a shot's narration: plain string, {"say","text"}, or either per language."""
+    while isinstance(narration, dict):
+        narration = narration.get("text") if "text" in narration else next(iter(narration.values()), "")
+    return narration or ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
@@ -26,9 +33,7 @@ def main():
     film = json.loads(Path(a.film).read_text())
     picks = []
     for shot in film["shots"]:  # retimed film: every shot has numeric start/end
-        text = shot.get("narration") or ""
-        if isinstance(text, dict):
-            text = next(iter(text.values()), "")
+        text = caption_text(shot.get("narration"))
         picks.append(((shot["start"] + shot["end"]) / 2, shot["id"], text[:28]))
 
     font = (lambda size: ImageFont.truetype(a.font, size)) if a.font else (lambda size: ImageFont.load_default())
