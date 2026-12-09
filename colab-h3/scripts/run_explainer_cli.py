@@ -186,7 +186,7 @@ subprocess.run([
     *archive_files,
 ], check=True)
 """
-            cli.exec_code(args.session, render_code, idle_timeout=0)
+            cli.run_detached(args.session, render_code, remote_root)
 
             deliverables = [
                 f"{name}.mp4",
@@ -196,7 +196,13 @@ subprocess.run([
                 f"{name}-film.json",
             ]
             for filename in deliverables:
-                cli.download(args.session, f"{remote_root}/out/{filename}", out_dir / filename)
+                for attempt in range(3):
+                    try:
+                        cli.download(args.session, f"{remote_root}/out/{filename}", out_dir / filename)
+                        break
+                    except RuntimeError:
+                        if attempt == 2:
+                            raise
             print(f"[colab-h3] 成片已下载到：{out_dir}")
         finally:
             if not args.keep:
