@@ -12,6 +12,16 @@
 
 在目录入口放一份调用记录，写明最终采用的版本、来源 commit、实际工具和参数、先后顺序、从哪一步可复用，以及校验结果。列出读取凭据的环境变量名；密钥、令牌、临时签名 URL 独立保管。历史素材交给用户指定的存储位置，向代码仓库提交素材时按本次授权选择文件。
 
+## 交付到 GitHub README
+
+成片不提交进仓库：仓库里的 mp4 在 GitHub 文件页只显示“查看原始文件”，要下载才能看，相对链接也不会播放。改用 user-attachments 链接：
+
+1. 在目标仓库的“新建 issue”页面把视频拖进输入框，取得 `https://github.com/user-attachments/assets/…` 链接；不要提交 issue，清空草稿。
+2. 在 README 里把该链接**单独放一行**，GitHub 会渲染成播放器。
+3. 新上传的链接未登录直连可能返回 404；验收以 README 页面中的 `<video>` 能加载为准。
+4. 视频换版本时重新上传，并替换所有引用处（多语言 README 都要改）。
+5. 体积按上传限制压缩（本流程默认 `--target-mb 4.7`，成片不超过 5,000,000 字节），压缩参数沿用 `finish_video.py`，另见 `video-compress`。
+
 ## 可运行示例
 
 [Nakama 跨仓编组演示](https://github.com/forsakesoul/h3-render-studio/tree/main/examples/nakama-project-context)附五段定稿旁白、字幕时间轴和可编辑画面。按示例说明在本机生成 MP4 和 SRT，再核对 14 句旁白与字幕。重建这个 49 秒讲解片无需 GPU 或语音服务账号；同期用 H3 生成的三段宣传镜头另行交付。

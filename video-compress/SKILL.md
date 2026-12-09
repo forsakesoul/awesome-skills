@@ -43,3 +43,5 @@ python3 "<skill-dir>/scripts/compress_video.py" <source> \
 - **已经低于目标的 MP4 原样复制**，不重复编码，避免二次压缩损失；其他容器（MOV、MKV 等）即使够小也会转码成 MP4。
 - **画面以文字和纯色为主**（录屏、动画、演示）的视频很耐压，CRF 28–32 通常看不出损失；**实拍、运动多、噪点多**的视频对 CRF 敏感，优先降分辨率。
 - **输出固定为 H.264 + AAC + faststart**：兼容性最好，网页可以边下边播。需要更小体积时 H.265/AV1 能再省 30–50%，但部分浏览器和平台不支持，这个脚本不做。
+
+发布到 GitHub README 时不要把压好的 mp4 提交进仓库（文件页只能下载），用 user-attachments 链接，做法见 `colab-h3/references/narrated-delivery.md` 的“交付到 GitHub README”。
