@@ -87,6 +87,28 @@ class TestKokoroTextNormalization(unittest.TestCase):
         self.assertEqual(out, "赫德里 与 赫德里二 用 诶批艾。")
         self.assertEqual(tts_kokoro.normalize_kokoro_text("Herdr。"), "Herdr。")
 
+    def test_split_lexicon_separates_ipa_from_text(self):
+        text, ipa = tts_kokoro.split_lexicon({"Herdr": "/hˈɜɹdəɹ/", "Nakama": "那卡玛", "x": "/"})
+        self.assertEqual(text, {"Nakama": "那卡玛", "x": "/"})
+        self.assertEqual(ipa, {"herdr": "hˈɜɹdəɹ"})
+
+    def test_ipa_entries_are_not_text_replaced(self):
+        out = tts_kokoro.normalize_kokoro_text("在 Herdr 里。", {"Herdr": "/hˈɜɹdəɹ/"})
+        self.assertEqual(out, "在 Herdr 里。")
+
+    def test_en_callable_hits_ipa_words_and_phrases_case_insensitively(self):
+        g2p = lambda t: f"<{t}>"
+        call = tts_kokoro.make_en_callable(g2p, {"herdr": "H", "claude code": "CC"})
+        self.assertEqual(call("Herdr"), "H")
+        self.assertEqual(call("claude CODE"), "CC")
+        self.assertEqual(call("Codex Claude Code"), "<Codex> CC")
+        self.assertEqual(call("the Herdr app"), "<the> H <app>")
+
+    def test_en_callable_without_hit_passes_whole_segment_to_g2p(self):
+        call = tts_kokoro.make_en_callable(lambda t: f"<{t}>", {"herdr": "H"})
+        self.assertEqual(call("don't stop"), "<don't stop>")
+        self.assertEqual(tts_kokoro.make_en_callable(lambda t: f"<{t}>", {})("Owner"), "<Owner>")
+
     def test_storyboard_note_reads_subtitle_text_of_object_narration(self):
         import storyboard
         narration = {"zh": {"say": "那卡玛", "text": "Nakama"}}

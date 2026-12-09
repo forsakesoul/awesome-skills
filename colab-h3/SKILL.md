@@ -45,7 +45,7 @@ Drive 凭据来自自建的 Google OAuth 客户端（只申请 `drive.file`）�
    - 默认申请 `--high-mem` CPU，在云端安装依赖、渲染、响度处理、两遍压制到目标体积并直接通过 Drive API 校验归档，下载成片后自动 `colab stop`。
    - 渲染在运行时后台进程中执行，本机每 30 秒用短 `colab exec` 读退出码与日志末行；本机断网只计轮询失败（连续 10 次才报错），不中断远端渲染。上传与成片下载失败各重试 3 次。
    - 缺少 `voiceover/` 音频时默认 `--tts auto`：已配置 `AZURE_SPEECH_KEY` 时走 Azure Speech，未配置时自动降级为免费本地模型 **Kokoro-82M**（`--tts-voice zm_yunxi`，复用 Drive `/content/drive/MyDrive/TTS-Model-Cache/Kokoro-82M` 或自动拉取，无需 API Key 与 GPU），也可用 `--tts kokoro` 强制指定。
-   - 朗读稿与字幕分离：narration 可写 `{"zh": {"say": "那卡玛 init", "text": "nakama init"}}`（纯字符串写法不变），Kokoro 念 `say`，字幕与分镜板用 `text`；`film.json` 的 `voiceover.lexicon`（如 `{"Herdr": "赫德里"}`）只替换朗读文本，不进字幕。中英混读已接入官方 `en_callable`（英文片段走英文 G2P，需 espeak-ng，`ensure_kokoro_python` 会装）。
+   - 朗读稿与字幕分离：narration 可写 `{"zh": {"say": "那卡玛 init", "text": "nakama init"}}`（纯字符串写法不变），Kokoro 念 `say`，字幕与分镜板用 `text`；`film.json` 的 `voiceover.lexicon`（如 `{"Herdr": "赫德里"}`）只替换朗读文本，不进字幕；值写成 `/…/` 即按 misaki 音标（IPA）直接指定读音（如 `"Herdr": "/hˈɜɹdəɹ/"`，支持多词短语，不分大小写）。中英混读已接入官方 `en_callable`（英文片段走英文 G2P，需 espeak-ng，`ensure_kokoro_python` 会装）。
 
 ### 网页笔记本兜底（未用 `colab` CLI 时）
 
