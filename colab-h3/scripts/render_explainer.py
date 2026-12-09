@@ -122,7 +122,7 @@ def main():
     ap.add_argument("--target-mb", type=float, default=5.0)
     ap.add_argument("--region", default="japanwest")
     ap.add_argument("--azure-key-file", default=None)
-    ap.add_argument("--tts", choices=("auto", "kokoro", "azure"), default="auto")
+    ap.add_argument("--tts", choices=("auto", "kokoro", "azure", "cosyvoice"), default="auto")
     ap.add_argument("--tts-voice", default="zm_yunxi")
     ap.add_argument("--kokoro-model-dir", default=None)
     a = ap.parse_args()
@@ -147,6 +147,16 @@ def main():
             step("voiceover (azure)")
             run([BIN, "voiceover", "."], cwd=work, env=env)
             env.pop("AZURE_SPEECH_KEY", None)
+        elif a.tts == "cosyvoice":
+            import tts_cosyvoice
+            step("voiceover (cosyvoice2)")
+            # Same command-bridge manifest trick as Kokoro; the bridge batches every clip into one model load.
+            film_path = work / "film.json"
+            film = json.loads(film_path.read_text(encoding="utf-8"))
+            film["voiceover"] = {**film.get("voiceover", {}), **tts_cosyvoice.command_voiceover(
+                tts_cosyvoice.ensure_cosyvoice_python(), film.get("languages", ["zh"]))}
+            film_path.write_text(json.dumps(film, ensure_ascii=False, indent=2), encoding="utf-8")
+            run([BIN, "voiceover", ".", "--allow-code"], cwd=work, env=env)
         else:
             import tts_kokoro
             step(f"voiceover (kokoro:{a.tts_voice})")

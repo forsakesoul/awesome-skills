@@ -89,6 +89,14 @@ def make_en_callable(g2p, ipa: dict):
     return call
 
 
+def apply_text_lexicon(text: str, lexicon: dict | None) -> str:
+    """Replace whole words from `voiceover.lexicon` (longest key first); IPA entries are not text replacements."""
+    replacements, _ = split_lexicon(lexicon)
+    for word in sorted(replacements, key=len, reverse=True):
+        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", replacements[word], text)
+    return text
+
+
 def normalize_kokoro_text(text: str, lexicon: dict | None = None) -> str:
     """Adapt Chinese technical narration for misaki[zh] + Kokoro-82M.
 
@@ -100,9 +108,7 @@ def normalize_kokoro_text(text: str, lexicon: dict | None = None) -> str:
     out = (text or "").strip()
     if not out:
         return ""
-    replacements, _ = split_lexicon(lexicon)
-    for word in sorted(replacements, key=len, reverse=True):
-        out = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", replacements[word], out)
+    out = apply_text_lexicon(out, lexicon)
     for pattern, repl in _LEXICON_REPLACEMENTS:
         out = re.sub(pattern, repl, out)
     out = re.sub(r"([。！？；])(?!\s*\n)", r"\1\n", out)
