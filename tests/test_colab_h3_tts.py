@@ -122,7 +122,7 @@ class TestExplainerCliTtsFallback(unittest.TestCase):
             uploaded_scripts = [Path(c.args[2]).name for c in fake_cli.upload.call_args_list]
             self.assertIn("tts_kokoro.py", uploaded_scripts)
             fake_cli.upload_secret.assert_not_called()
-            exec_code = fake_cli.exec_code.call_args_list[1].args[1]
+            exec_code = fake_cli.run_detached.call_args.args[1]
             self.assertIn('"--tts", \'auto\'', exec_code)
             self.assertIn('"--tts-voice", \'zm_yunxi\'', exec_code)
 
