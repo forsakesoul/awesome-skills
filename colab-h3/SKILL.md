@@ -1,6 +1,6 @@
 ---
 name: colab-h3
-description: 用 google-colab-cli 或 Colab 网页 GPU 和 Drive 中的 MiniMax H3 权重，把参考图生成短视频与配套封面；也用于在 Colab 渲染 motion-use 配音讲解片，并完成响度处理、按目标体积压缩和 Drive 版本归档。适用于准备、执行、重连、验收或暂停这些工作流。
+description: 用 google-colab-cli 或 Colab 网页 GPU 和 Drive 中的 MiniMax H3 权重，把参考图生成短视频与配套封面；也用于在 Colab 渲染 motion-use 配音讲解片（Azure 语音密钥缺失或失效时用 Drive 缓存的免费本地语音模型 Kokoro-82M zm_yunxi 合成旁白），并完成响度处理、按目标体积压缩和 Drive 版本归档。适用于准备、执行、重连、验收或暂停这些工作流。
 ---
 
 # Colab H3 图生视频与云端讲解片
