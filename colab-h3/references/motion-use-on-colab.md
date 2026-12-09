@@ -14,7 +14,7 @@ python3 scripts/run_explainer_cli.py ./my-explainer --out ./deliver \
 - **无 `files.upload/download` 坑**：CLI 通过 Contents API 传几 MB 工程 zip 并拉回成片、封面、分镜图、验收记录和重排后的 `film.json`，彻底避开网页上传改名 `(1)` 与大下载静默失败。
 - **Drive API 归档**：指定 `--archive-drive` 时，Colab VM 内直接调 `scripts/archive_drive.py --api` 建新版本目录（目录已存在直接报错，保留旧版与旧链接；上传中断后加 `--resume` 续传，只在该目录里全是本次文件且 MD5 一致时接着传），上传后按服务端 `md5Checksum` 校验，无需交互式 `drive.mount`。在本机归档时同样可用：`uv run --with google-api-python-client --with google-auth python archive_drive.py --api …`，令牌文件由 `colab_bridge.mint_drive_access_token()` 换取后写入 0600 临时文件。
 - **配音密钥策略**：工程已带 `voiceover/<lang>/<shot>.mp3` 时云端直接跳过配音（零密钥出本机）；缺少配音时默认 `--tts auto`（有 `AZURE_SPEECH_KEY` 则经一次性远端文件走 Azure，未配置时自动使用免费 **Kokoro-82M (`zm_yunxi`)** 在 CPU 端合成，内置中文句号换行防截断与 `API`/`GPU`/`GB` 读法适配，也可用 `--tts kokoro` 显式指定）。Kokoro 作为 motion-use 的 `engine: "command"` 语音桥运行：由 `motion-use voiceover --allow-code` 调用，写入旁白清单供 retime 校验，成片的 film.json 也如实记录 Kokoro 与所用声音。`rate` 按百分比换算为 Kokoro 语速。合成后的音频随版本保留。
-- **读音与中英混读**：用 `{"say","text"}` 把朗读稿与字幕分开，专名读音统一写进 `voiceover.lexicon`（只作用于 `say`）；Kokoro 的 `KPipeline(lang_code="z")` 带 `en_callable`，英文词（Codex、Owner 等）按英文念，不再被中文 G2P 逐字乱读。
+- **读音与中英混读**：用 `{"say","text"}` 把朗读稿与字幕分开，专名读音统一写进 `voiceover.lexicon`（只作用于 `say`；值写成 `/音标/` 则绕过英文 G2P 直接用该音素，可用英文 G2P 输出作参照校准）；Kokoro 的 `KPipeline(lang_code="z")` 带 `en_callable`，英文词（Codex、Owner 等）按英文念，不再被中文 G2P 逐字乱读。
 - **中文字体回退**：Colab 的 Chrome 没有苹方、Noto CJK 等中文字体，draw.js 的字体栈只写这些系统字体时，画面上自绘的中文会渲染成 □（字幕走 motion-use 自带字体，不受影响，所以容易漏看）。字体栈末尾必须加上 motion-use 自带的 `"Film Sans"`（等宽加 `"Film Mono","Film Sans"`），例如 `` `600 ${px}px "PingFang SC","Film Sans",sans-serif` ``；或在 film.json 的 `fonts` 里随工程声明带许可的中文字体。本机预览有苹方，复现不出这个问题，只能看云端成片。
 
 ## 网页笔记本兜底（挂载 Drive FUSE）

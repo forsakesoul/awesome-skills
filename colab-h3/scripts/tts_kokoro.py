@@ -47,6 +47,48 @@ def narration_parts(raw, lang: str) -> tuple[str, str]:
     return raw, raw
 
 
+def split_lexicon(lexicon: dict | None) -> tuple[dict, dict]:
+    """Split `voiceover.lexicon` into (text replacements, IPA table).
+
+    A value wrapped in slashes (`"/hˈɜɹdəɹ/"`) is a misaki phoneme string used as-is for that English word or
+    phrase; any other value replaces the word in the spoken text. IPA keys are case-insensitive.
+    """
+    text, ipa = {}, {}
+    for word, value in (lexicon or {}).items():
+        if len(value) > 2 and value.startswith("/") and value.endswith("/"):
+            ipa[word.casefold()] = value[1:-1]
+        else:
+            text[word] = value
+    return text, ipa
+
+
+def make_en_callable(g2p, ipa: dict):
+    """Wrap an English G2P so words/phrases in `ipa` bypass it. misaki hands over each run of English words."""
+    def call(segment: str) -> str:
+        words = segment.split()
+        hits, i = [], 0  # (start, end, phonemes) of the longest IPA phrase at each position
+        while i < len(words):
+            for j in range(len(words), i, -1):
+                key = " ".join(words[i:j]).casefold()
+                if key in ipa:
+                    hits.append((i, j, ipa[key]))
+                    i = j - 1
+                    break
+            i += 1
+        if not hits:
+            return g2p(segment)
+        out, pos = [], 0
+        for start, end, phonemes in hits:
+            if start > pos:
+                out.append(g2p(" ".join(words[pos:start])))
+            out.append(phonemes)
+            pos = end
+        if pos < len(words):
+            out.append(g2p(" ".join(words[pos:])))
+        return " ".join(out)
+    return call
+
+
 def normalize_kokoro_text(text: str, lexicon: dict | None = None) -> str:
     """Adapt Chinese technical narration for misaki[zh] + Kokoro-82M.
 
@@ -58,8 +100,9 @@ def normalize_kokoro_text(text: str, lexicon: dict | None = None) -> str:
     out = (text or "").strip()
     if not out:
         return ""
-    for word in sorted(lexicon or {}, key=len, reverse=True):
-        out = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", lexicon[word], out)
+    replacements, _ = split_lexicon(lexicon)
+    for word in sorted(replacements, key=len, reverse=True):
+        out = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", replacements[word], out)
     for pattern, repl in _LEXICON_REPLACEMENTS:
         out = re.sub(pattern, repl, out)
     out = re.sub(r"([。！？；])(?!\s*\n)", r"\1\n", out)
@@ -213,12 +256,13 @@ def _synthesize(cfg: dict) -> None:
     # Official mixed zh/en recipe: English runs go through the English G2P (espeak-ng fallback for OOV words).
     en_g2p = KPipeline(lang_code="a", model=False)
 
-    def en_callable(text):
-        return next(en_g2p(text)).phonemes
-
+    ipa: dict = {}  # per-clip IPA entries of voiceover.lexicon, swapped in before each clip
+    en_callable = make_en_callable(lambda text: next(en_g2p(text)).phonemes, ipa)
     pipeline = KPipeline(lang_code="z", model=kmodel, device="cpu", en_callable=en_callable)
 
     for item in cfg["clips"]:
+        ipa.clear()
+        ipa.update(split_lexicon(item.get("lexicon"))[1])
         text = normalize_kokoro_text(item["text"], item.get("lexicon"))
         chunks = []
         for _gs, _ps, audio in pipeline(text, voice=voice_pt, speed=speed):
