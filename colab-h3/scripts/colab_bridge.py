@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -138,8 +139,14 @@ class ColabCLI:
         self.run(args)
         return True
 
-    def upload(self, session, local_path, remote_path):
-        self.run(["upload", "-s", session, str(local_path), str(remote_path)])
+    def upload(self, session, local_path, remote_path, *, attempts=3):
+        # 上传是覆盖写，可安全重试；本机网络抖动时单次上传常因写超时失败。
+        for attempt in range(attempts):
+            if self.run(["upload", "-s", session, str(local_path), str(remote_path)], check=False).returncode == 0:
+                return
+            if attempt < attempts - 1:
+                time.sleep(10)
+        raise RuntimeError(f"colab upload failed ({attempts} 次)：{Path(local_path).name}")
 
     def upload_secret(self, session, secret_value, remote_path):
         """Upload a one-shot secret via a 0600 local temp file, avoiding argv/history logs."""
@@ -166,6 +173,64 @@ class ColabCLI:
             input_text=code,
             timeout=timeout,
         )
+
+    def run_detached(self, session, code, remote_dir, *, poll_seconds=30, max_poll_failures=10):
+        """在运行时后台跑长任务，本机只做短轮询。
+
+        一条 `colab exec` 撑完整个渲染时，本机网络一断任务就随之失败；这里把代码写到远端文件，
+        用独立进程组启动，再用短 exec 轮询退出码，轮询本身断线只计数重试，不影响远端任务。
+        """
+        job, log, rc = f"{remote_dir}/job.py", f"{remote_dir}/job.log", f"{remote_dir}/job.rc"
+        fd, tmp = tempfile.mkstemp(prefix=".colab-h3-job-", suffix=".py")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(code)
+            self.upload(session, tmp, job)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        # 已有 job.pid 时不重复启动：启动请求本身断线后重试也只跑一份。
+        launch = (
+            "import subprocess, sys\nfrom pathlib import Path\n"
+            f"pid = Path({remote_dir!r}) / 'job.pid'\n"
+            "if not pid.exists():\n"
+            "    p = subprocess.Popen(['bash', '-c', sys.executable + "
+            f"{' ' + job + ' > ' + log + ' 2>&1; echo $? > ' + rc!r}], start_new_session=True)\n"
+            "    pid.write_text(str(p.pid))\n"
+        )
+        for attempt in range(3):
+            if self.run(["exec", "-s", session, "--timeout", "0"], input_text=launch, check=False).returncode == 0:
+                break
+            time.sleep(10)
+        else:
+            raise RuntimeError("后台任务启动失败（3 次）")
+        probe = (
+            "from pathlib import Path\n"
+            f"rc = Path({rc!r}); log = Path({log!r})\n"
+            "tail = log.read_text(errors='replace').splitlines()[-1:] if log.exists() else []\n"
+            "print('JOBSTATE=' + (rc.read_text().strip() if rc.exists() else 'running'))\n"
+            "print('JOBTAIL=' + (tail[0][-160:] if tail else ''))\n"
+        )
+        failures, last_tail = 0, None
+        while True:
+            time.sleep(poll_seconds)
+            res = self.run(["exec", "-s", session, "--timeout", "0"], input_text=probe, capture=True, check=False)
+            state = next((l[9:] for l in res.stdout.splitlines() if l.startswith("JOBSTATE=")), None)
+            if res.returncode != 0 or state is None:
+                failures += 1
+                print(f"[colab-h3] 轮询失败 {failures}/{max_poll_failures}，远端任务不受影响")
+                if failures >= max_poll_failures:
+                    raise RuntimeError("连续轮询失败，远端任务状态未知；会话保留时可稍后用 colab exec 读取 job.rc")
+                continue
+            failures = 0
+            tail = next((l[8:] for l in res.stdout.splitlines() if l.startswith("JOBTAIL=")), "")
+            if tail and tail != last_tail:
+                print(f"[colab-h3] {tail}")
+                last_tail = tail
+            if state != "running":
+                if state != "0":
+                    self.run(["download", "-s", session, log, str(Path(tempfile.gettempdir()) / "colab-h3-job.log")], check=False)
+                    raise RuntimeError(f"远端任务失败（退出码 {state}），日志已下载到 {tempfile.gettempdir()}/colab-h3-job.log")
+                return
 
     def exec_file(self, session, script_path, *, idle_timeout=0, timeout=None):
         return self.run(
