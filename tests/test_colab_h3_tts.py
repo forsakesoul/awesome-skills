@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -122,6 +124,19 @@ class TestKokoroTextNormalization(unittest.TestCase):
         self.assertEqual(vo["command"][0], "/venv/bin/python")
         self.assertEqual(vo["command"][-1], "--bridge")
         self.assertEqual(vo["voices"], {"zh": "zm_yunxi"})
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg required")
+class TestFinishVideoSizeTarget(unittest.TestCase):
+    def test_output_never_exceeds_target_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "src.mp4", Path(tmp) / "out.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=6",
+                            "-f", "lavfi", "-i", "anoisesrc=d=6:c=pink:a=0.1", "-c:v", "libx264", "-crf", "12",
+                            "-c:a", "aac", str(src)], check=True)
+            subprocess.run([sys.executable, str(SCRIPTS_DIR / "finish_video.py"), str(src), str(out),
+                            "--target-mb", "0.25", "--abr", "32"], check=True, capture_output=True)
+            self.assertLessEqual(out.stat().st_size, 250_000)
 
 
 class TestCosyvoiceEngine(unittest.TestCase):

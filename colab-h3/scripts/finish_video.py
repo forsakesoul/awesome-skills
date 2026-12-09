@@ -72,9 +72,19 @@ def main():
     x264 = ["-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-b:v", f"{vbr}k",
             "-passlogfile", str(tmp / "x264"), "-x264-params", "keyint=300:min-keyint=30:bframes=6:ref=5",
             "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "5.1"]
-    ff("-i", src, "-an", *x264, "-pass", "1", "-f", "null", "-")
-    ff("-i", src, "-i", str(tmp / "a3.m4a"), "-map", "0:v:0", "-map", "1:a:0", *x264, "-pass", "2",
-       "-c:a", "copy", "-movflags", "+faststart", str(out))
+    limit = int(a.target_mb * 1e6)
+    for attempt in range(4):
+        x264[x264.index("-b:v") + 1] = f"{vbr}k"
+        ff("-i", src, "-an", *x264, "-pass", "1", "-f", "null", "-")
+        ff("-i", src, "-i", str(tmp / "a3.m4a"), "-map", "0:v:0", "-map", "1:a:0", *x264, "-pass", "2",
+           "-c:a", "copy", "-movflags", "+faststart", str(out))
+        size = out.stat().st_size
+        if size <= limit:
+            break
+        # Two-pass ABR overshoots on mostly static frames (measured: 4.7 MB target -> 5.46 MB); shrink and retry.
+        vbr = int(vbr * limit / size * 0.97)
+    else:
+        raise RuntimeError(f"{out.name} is {size} bytes, over the {limit}-byte target after {attempt + 1} encodes")
 
     decode = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "null", "-"],
                             capture_output=True, text=True).stderr.strip()
