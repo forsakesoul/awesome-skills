@@ -33,9 +33,24 @@ _LEXICON_REPLACEMENTS = (
 )
 
 
-def normalize_kokoro_text(text: str) -> str:
+def narration_parts(raw, lang: str) -> tuple[str, str]:
+    """Return (say, text) for one shot's narration: `say` is spoken, `text` is shown as subtitle.
+
+    Accepts a plain string, {"say","text"}, or the per-language dict of either.
+    """
+    if isinstance(raw, dict) and not ({"say", "text"} & raw.keys()):
+        raw = raw.get(lang) or ""
+    if isinstance(raw, dict):
+        text = (raw.get("text") or "").strip()
+        return (raw.get("say") or text).strip(), text
+    raw = (raw or "").strip()
+    return raw, raw
+
+
+def normalize_kokoro_text(text: str, lexicon: dict | None = None) -> str:
     """Adapt Chinese technical narration for misaki[zh] + Kokoro-82M.
 
+    0. Apply the project's `voiceover.lexicon` (longest key first) to the spoken text only.
     1. Replace uppercase English acronyms/units that misaki[zh] leaves as raw ASCII.
     2. Insert newlines after Chinese sentence-ending punctuation so KPipeline
        (which splits on \\n+) processes one sentence at a time without truncating.
@@ -43,6 +58,8 @@ def normalize_kokoro_text(text: str) -> str:
     out = (text or "").strip()
     if not out:
         return ""
+    for word in sorted(lexicon or {}, key=len, reverse=True):
+        out = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", lexicon[word], out)
     for pattern, repl in _LEXICON_REPLACEMENTS:
         out = re.sub(pattern, repl, out)
     out = re.sub(r"([。！？；])(?!\s*\n)", r"\1\n", out)
@@ -55,12 +72,13 @@ def collect_missing_clips(project_dir: Path) -> list[dict]:
     film = json.loads((project_dir / "film.json").read_text(encoding="utf-8"))
     vo_dir = film.get("voiceover", {}).get("dir", "voiceover")
     langs = film.get("languages", ["zh"])
+    lexicon = film.get("voiceover", {}).get("lexicon") or {}
     missing = []
     for shot in film.get("shots", []):
         raw = shot.get("narration") or ""
         for lang in langs:
             # motion-use stores narration per language ({"zh": "..."}); a bare string applies to every language.
-            narration = (raw.get(lang) or "" if isinstance(raw, dict) else raw).strip()
+            narration = narration_parts(raw, lang)[0]
             if not narration:
                 continue
             out_mp3 = project_dir / vo_dir / lang / f"{shot['id']}.mp3"
@@ -69,6 +87,7 @@ def collect_missing_clips(project_dir: Path) -> list[dict]:
                     "shot_id": shot["id"],
                     "lang": lang,
                     "text": narration,
+                    "lexicon": lexicon,
                     "out_mp3": str(out_mp3),
                 })
     return missing
@@ -83,14 +102,24 @@ def _can_import_kokoro(python_bin: str) -> bool:
     return res.returncode == 0
 
 
+SPACY_MODEL_WHL = ("https://github.com/explosion/spacy-models/releases/download/"
+                   "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl")
+
+
+def _ensure_spacy_model(py: str) -> str:
+    """misaki's English G2P needs en_core_web_sm; its own auto-install can land in the wrong interpreter."""
+    probe = subprocess.run([py, "-c", "import spacy; spacy.load('en_core_web_sm')"], capture_output=True)
+    if probe.returncode != 0:
+        if shutil.which("uv"):
+            subprocess.run(["uv", "pip", "install", "--python", py, SPACY_MODEL_WHL], check=True)
+        else:
+            subprocess.run([py, "-m", "pip", "install", "-q", SPACY_MODEL_WHL], check=True)
+    return py
+
+
 def ensure_kokoro_python(venv_dir: Path = DEFAULT_VENV) -> str:
     """Return a Python executable with kokoro + misaki[zh,en] + soundfile installed."""
-    if _can_import_kokoro(sys.executable):
-        return sys.executable
-    venv_py = venv_dir / "bin" / "python"
-    if venv_py.exists() and _can_import_kokoro(str(venv_py)):
-        return str(venv_py)
-
+    # espeak-ng is the English G2P fallback for mixed Chinese/English text; required even if kokoro is installed.
     if not shutil.which("espeak-ng") or not shutil.which("ffmpeg"):
         subprocess.run(
             "apt-get update -qq && apt-get install -y -qq espeak-ng ffmpeg",
@@ -98,6 +127,12 @@ def ensure_kokoro_python(venv_dir: Path = DEFAULT_VENV) -> str:
             check=True,
             stdout=subprocess.DEVNULL,
         )
+
+    if _can_import_kokoro(sys.executable):
+        return _ensure_spacy_model(sys.executable)
+    venv_py = venv_dir / "bin" / "python"
+    if venv_py.exists() and _can_import_kokoro(str(venv_py)):
+        return _ensure_spacy_model(str(venv_py))
 
     venv_dir.parent.mkdir(parents=True, exist_ok=True)
     if not venv_py.exists():
@@ -111,7 +146,16 @@ def ensure_kokoro_python(venv_dir: Path = DEFAULT_VENV) -> str:
         subprocess.run(["uv", "pip", "install", "--python", str(venv_py), *pkgs], check=True)
     else:
         subprocess.run([str(venv_py), "-m", "pip", "install", "-q", *pkgs], check=True)
-    return str(venv_py)
+    return _ensure_spacy_model(str(venv_py))
+
+
+def _project_lexicon() -> dict:
+    """The bridge runs in the project directory; read voiceover.lexicon from its film.json."""
+    try:
+        film = json.loads(Path("film.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return film.get("voiceover", {}).get("lexicon") or {}
 
 
 def _bridge_main() -> None:
@@ -122,7 +166,8 @@ def _bridge_main() -> None:
         "voice": req.get("voice") or DEFAULT_VOICE,
         "speed": 1.0 + float(rate) / 100,
         "model_dir": os.environ.get("KOKORO_MODEL_DIR"),
-        "clips": [{"shot_id": req.get("lang", ""), "text": req["text"], "out_mp3": req["output"]}],
+        "clips": [{"shot_id": req.get("lang", ""), "text": req["text"], "out_mp3": req["output"],
+                   "lexicon": _project_lexicon()}],
     })
 
 
@@ -165,10 +210,16 @@ def _synthesize(cfg: dict) -> None:
         config=os.path.join(model_dir, "config.json"),
         model=os.path.join(model_dir, "kokoro-v1_0.pth"),
     ).to("cpu").eval()
-    pipeline = KPipeline(lang_code="z", model=kmodel, device="cpu")
+    # Official mixed zh/en recipe: English runs go through the English G2P (espeak-ng fallback for OOV words).
+    en_g2p = KPipeline(lang_code="a", model=False)
+
+    def en_callable(text):
+        return next(en_g2p(text)).phonemes
+
+    pipeline = KPipeline(lang_code="z", model=kmodel, device="cpu", en_callable=en_callable)
 
     for item in cfg["clips"]:
-        text = normalize_kokoro_text(item["text"])
+        text = normalize_kokoro_text(item["text"], item.get("lexicon"))
         chunks = []
         for _gs, _ps, audio in pipeline(text, voice=voice_pt, speed=speed):
             if audio is not None:
