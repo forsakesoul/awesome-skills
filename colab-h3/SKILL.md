@@ -46,6 +46,7 @@ Drive 凭据来自自建的 Google OAuth 客户端（只申请 `drive.file`）�
    - 渲染在运行时后台进程中执行，本机每 30 秒用短 `colab exec` 读退出码与日志末行；本机断网只计轮询失败（连续 10 次才报错），不中断远端渲染。上传与成片下载失败各重试 3 次。
    - 缺少 `voiceover/` 音频时默认 `--tts auto`：已配置 `AZURE_SPEECH_KEY` 时走 Azure Speech，未配置时自动降级为免费本地模型 **Kokoro-82M**（`--tts-voice zm_yunxi`，复用 Drive `/content/drive/MyDrive/TTS-Model-Cache/Kokoro-82M` 或自动拉取，无需 API Key 与 GPU），也可用 `--tts kokoro` 强制指定。
    - 朗读稿与字幕分离：narration 可写 `{"zh": {"say": "那卡玛 init", "text": "nakama init"}}`（纯字符串写法不变），Kokoro 念 `say`，字幕与分镜板用 `text`；`film.json` 的 `voiceover.lexicon`（如 `{"Herdr": "赫德里"}`）只替换朗读文本，不进字幕；值写成 `/…/` 即按 misaki 音标（IPA）直接指定读音（如 `"Herdr": "/hˈɜɹdəɹ/"`，支持多词短语，不分大小写）。中英混读已接入官方 `en_callable`（英文片段走英文 G2P，需 espeak-ng，`ensure_kokoro_python` 会装）。
+   - 配音引擎取舍（`--tts auto` 无 Azure 密钥时按旁白 `say`（没有就用 `text`）选）：**Azure** 中英混读自然，需密钥；**CosyVoice2-0.5B**（`--tts cosyvoice`，Apache-2.0，Colab GPU L4，实测热会话合成 7 段约 72 秒，整轮冷启动含装依赖与拉 4.8 GB 权重约 5–6 分钟，约 0.8 计算单元）支持中英混读；**Kokoro zm_yunxi** 只适合纯中文，英文读不准且读音表救不回来（Nakama/Orca 片实测）。旁白含英文词且无 GPU 时 auto 会**报错而不是静默退回 Kokoro**，请改 `--tts cosyvoice` / `--gpu L4`，或显式 `--tts kokoro` 接受英文读不准；纯中文仍走 Kokoro。CosyVoice 参考音是脚本自行用 Kokoro zm_yunxi 合成的纯中文句（许可清楚），不得用 Azure 等服务条款不明的合成音做参考；权重目前从 Hugging Face 拉取，未走 Drive 缓存。
 
 ### 网页笔记本兜底（未用 `colab` CLI 时）
 

@@ -124,6 +124,19 @@ class TestKokoroTextNormalization(unittest.TestCase):
         self.assertEqual(vo["voices"], {"zh": "zm_yunxi"})
 
 
+class TestCosyvoiceEngine(unittest.TestCase):
+    def test_clip_key_depends_on_say_and_lexicon(self):
+        import tts_cosyvoice
+        a = tts_cosyvoice.clip_key("用 Herdr", {})
+        self.assertEqual(a, tts_cosyvoice.clip_key("用 Herdr", {}))
+        self.assertNotEqual(a, tts_cosyvoice.clip_key("用 Herdr", {"Herdr": "赫德里"}))
+
+    def test_command_voiceover_points_motion_use_at_cosyvoice_bridge(self):
+        import tts_cosyvoice
+        vo = tts_cosyvoice.command_voiceover("/venv/bin/python", ["zh"])
+        self.assertEqual((vo["engine"], vo["command"][0], vo["command"][-1]), ("command", "/venv/bin/python", "--bridge"))
+
+
 class TestExplainerCliTtsFallback(unittest.TestCase):
     def test_auto_mode_allows_missing_azure_key_and_uploads_kokoro(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -145,8 +158,36 @@ class TestExplainerCliTtsFallback(unittest.TestCase):
             self.assertIn("tts_kokoro.py", uploaded_scripts)
             fake_cli.upload_secret.assert_not_called()
             exec_code = fake_cli.run_detached.call_args.args[1]
-            self.assertIn('"--tts", \'auto\'', exec_code)
+            self.assertIn('"--tts", \'kokoro\'', exec_code)
             self.assertIn('"--tts-voice", \'zm_yunxi\'', exec_code)
+
+    def _film(self, say):
+        return {"languages": ["zh"], "shots": [{"id": "s1", "narration": {"zh": {"say": say, "text": "字幕"}}}]}
+
+    def test_auto_prefers_azure_when_key_is_set(self):
+        self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film("Owner 发出请求"), "key", None), "azure")
+
+    def test_auto_with_english_and_gpu_uses_cosyvoice(self):
+        self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film("Owner 发出请求"), "", "L4"), "cosyvoice")
+
+    def test_auto_with_english_and_no_gpu_errors_instead_of_falling_back_to_kokoro(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            run_explainer_cli.resolve_tts("auto", self._film("Owner 发出请求"), "", None)
+        self.assertIn("--tts cosyvoice", str(ctx.exception))
+        self.assertIn("--tts kokoro", str(ctx.exception))
+
+    def test_auto_pure_chinese_and_covered_acronyms_stay_on_kokoro(self):
+        for say in ("纯中文旁白。", "通过 API 在 GPU 上占用 3 GB。"):
+            self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film(say), "", None), "kokoro")
+
+    def test_auto_reads_text_when_say_is_missing(self):
+        film = {"languages": ["zh"], "shots": [{"id": "s1", "narration": {"zh": {"text": "用 Codex"}}}]}
+        self.assertEqual(run_explainer_cli.resolve_tts("auto", film, "", "L4"), "cosyvoice")
+
+    def test_explicit_engines_ignore_the_auto_rule(self):
+        film = self._film("Owner 发出请求")
+        self.assertEqual(run_explainer_cli.resolve_tts("kokoro", film, "", None), "kokoro")
+        self.assertEqual(run_explainer_cli.resolve_tts("cosyvoice", film, "", None), "cosyvoice")
 
     def test_azure_mode_still_requires_key(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -62,6 +62,37 @@ def narration_missing(project_dir, film):
     )
 
 
+def spoken_english_words(film):
+    """Latin words (2+ letters) the narration would still contain after Kokoro's acronym and lexicon rewrites."""
+    import re
+    import tts_kokoro
+    lexicon = film.get("voiceover", {}).get("lexicon") or {}
+    words = set()
+    for shot in film.get("shots", []):
+        for lang in film.get("languages", ["zh"]):
+            say = tts_kokoro.narration_parts(shot.get("narration") or "", lang)[0]
+            words.update(re.findall(r"[A-Za-z]{2,}", tts_kokoro.normalize_kokoro_text(say, lexicon)))
+    return sorted(words)
+
+
+def resolve_tts(tts, film, azure_key, gpu):
+    """Pick the TTS engine. Explicit choices are honoured; `auto` never silently falls back to Kokoro for English."""
+    if tts != "auto":
+        return tts
+    if azure_key:
+        return "azure"
+    english = spoken_english_words(film)
+    if not english:
+        return "kokoro"
+    if gpu:
+        return "cosyvoice"
+    raise RuntimeError(
+        f"旁白含英文词（{', '.join(english[:8])}），Kokoro zm_yunxi 读不准英文，auto 不会静默退回它。"
+        "请改用 --tts cosyvoice（会起 GPU 会话，L4）或 --gpu L4，或接受英文读不准而显式写 --tts kokoro，"
+        "也可设置 Azure Speech 密钥。"
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("project", type=Path, help="Local motion-use project directory")
@@ -70,7 +101,8 @@ def main():
     ap.add_argument("--no-high-mem", action="store_true", help="Use standard CPU instead of high-RAM CPU")
     ap.add_argument("--target-mb", type=float, default=5.0)
     ap.add_argument("--region", default="japanwest")
-    ap.add_argument("--tts", choices=("auto", "kokoro", "azure"), default="auto", help="TTS backend when voiceover is missing (default: auto -> Azure if key set, else Kokoro-82M)")
+    ap.add_argument("--tts", choices=("auto", "kokoro", "azure", "cosyvoice"), default="auto", help="TTS backend when voiceover is missing (default: auto -> Azure if key set; else Kokoro-82M for pure Chinese; CosyVoice2 (GPU) when the narration has English words; errors if no GPU)")
+    ap.add_argument("--gpu", default=None, help="GPU accelerator for the session (e.g. L4). --tts cosyvoice defaults to L4")
     ap.add_argument("--tts-voice", default="zm_yunxi", help="Kokoro voice id when --tts uses kokoro (default: zm_yunxi)")
     ap.add_argument("--azure-key-env", default="AZURE_SPEECH_KEY", help="Local env var holding Azure Speech key if narration is missing")
     ap.add_argument("--archive-drive", default=None, help="Relative Drive version folder path under cache root (must not exist yet)")
@@ -98,11 +130,17 @@ def main():
                 f"工程缺少旁白音频且 --tts=azure，但本地环境变量 {args.azure_key_env} 未设置。"
                 "请设置该环境变量、改用 --tts kokoro，或先在本机完成 motion-use voiceover。"
             )
-        if needs_tts and not azure_key:
-            print(f"[colab-h3] 未配置 {args.azure_key_env}，将使用免费本地模型 Kokoro-82M ({args.tts_voice}) 合成旁白")
+        gpu = args.gpu or ("L4" if args.tts == "cosyvoice" else None)
+        tts = resolve_tts(args.tts, film, azure_key, gpu) if needs_tts else args.tts
+        if tts == "cosyvoice" and not gpu:
+            gpu = "L4"
+        if needs_tts and tts == "cosyvoice":
+            print("[colab-h3] 将使用 CosyVoice2-0.5B（GPU %s，中英混读）合成旁白" % gpu)
+        elif needs_tts and tts == "kokoro":
+            print(f"[colab-h3] 将使用 Kokoro-82M ({args.tts_voice}) 合成旁白（仅适合纯中文）")
 
         print(f"[colab-h3] 打包完成：{bundle.name} ({bundle.stat().st_size / 1024:.1f} KiB, sha256={bundle_sha[:12]}…)")
-        created = cli.ensure_session(args.session, high_mem=not args.no_high_mem)
+        created = cli.ensure_session(args.session, gpu=gpu, high_mem=not args.no_high_mem and not gpu)
         print(f"[colab-h3] Colab 会话 {args.session} ({'新建' if created else '复用热机'})")
 
         try:
@@ -113,7 +151,7 @@ def main():
                 f"    (Path({remote_root!r}) / sub).mkdir(parents=True, exist_ok=True)\n",
             )
             cli.upload(args.session, bundle, f"{remote_root}/project.zip")
-            scripts_to_upload = ["render_explainer.py", "tts_kokoro.py", "finish_video.py", "storyboard.py"]
+            scripts_to_upload = ["render_explainer.py", "tts_kokoro.py", "tts_cosyvoice.py", "finish_video.py", "storyboard.py"]
             if args.archive_drive:
                 scripts_to_upload.extend(["drive_cache.py", "archive_drive.py"])
             for script_name in scripts_to_upload:
@@ -149,7 +187,7 @@ cmd = [
     str(project), str(out),
     "--target-mb", {str(args.target_mb)!r},
     "--region", {args.region!r},
-    "--tts", {args.tts!r},
+    "--tts", {tts!r},
     "--tts-voice", {args.tts_voice!r},
 ]
 if {remote_az_key!r}:
