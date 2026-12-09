@@ -57,10 +57,12 @@ def collect_missing_clips(project_dir: Path) -> list[dict]:
     langs = film.get("languages", ["zh"])
     missing = []
     for shot in film.get("shots", []):
-        narration = (shot.get("narration") or "").strip()
-        if not narration:
-            continue
+        raw = shot.get("narration") or ""
         for lang in langs:
+            # motion-use stores narration per language ({"zh": "..."}); a bare string applies to every language.
+            narration = (raw.get(lang) or "" if isinstance(raw, dict) else raw).strip()
+            if not narration:
+                continue
             out_mp3 = project_dir / vo_dir / lang / f"{shot['id']}.mp3"
             if not out_mp3.exists():
                 missing.append({
@@ -112,14 +114,39 @@ def ensure_kokoro_python(venv_dir: Path = DEFAULT_VENV) -> str:
     return str(venv_py)
 
 
+def _bridge_main() -> None:
+    """motion-use `engine: "command"` bridge: one JSON request on stdin, one MP3 at request["output"]."""
+    req = json.loads(sys.stdin.read())
+    rate = str(req.get("rate") or "+0%").strip().rstrip("%")
+    _synthesize({
+        "voice": req.get("voice") or DEFAULT_VOICE,
+        "speed": 1.0 + float(rate) / 100,
+        "model_dir": os.environ.get("KOKORO_MODEL_DIR"),
+        "clips": [{"shot_id": req.get("lang", ""), "text": req["text"], "out_mp3": req["output"]}],
+    })
+
+
+def command_voiceover(python_bin: str, voice: str, langs: list[str]) -> dict:
+    """film.json `voiceover` fields that make motion-use call this script as its TTS bridge."""
+    return {
+        "engine": "command",
+        "command": [python_bin, str(Path(__file__).resolve()), "--bridge"],
+        "model": "hexgrad/Kokoro-82M",
+        "voices": {lang: voice for lang in langs},
+    }
+
+
 def _worker_main(payload_path: str) -> None:
+    _synthesize(json.loads(Path(payload_path).read_text(encoding="utf-8")))
+
+
+def _synthesize(cfg: dict) -> None:
     import numpy as np
     import soundfile as sf
     import torch
     from huggingface_hub import snapshot_download
     from kokoro import KModel, KPipeline
 
-    cfg = json.loads(Path(payload_path).read_text(encoding="utf-8"))
     model_dir = cfg.get("model_dir")
     if not model_dir or not (Path(model_dir) / "kokoro-v1_0.pth").exists():
         if (DEFAULT_DRIVE_CACHE / "kokoro-v1_0.pth").exists():
@@ -208,7 +235,11 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--model-dir", default=None)
     ap.add_argument("--worker", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
+    if args.bridge:
+        _bridge_main()
+        return
     if args.worker:
         _worker_main(args.worker)
         return

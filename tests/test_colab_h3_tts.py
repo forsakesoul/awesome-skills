@@ -49,6 +49,26 @@ class TestKokoroTextNormalization(unittest.TestCase):
             self.assertEqual(missing[0]["shot_id"], "s2")
             self.assertEqual(missing[0]["lang"], "zh")
 
+    def test_collect_missing_clips_reads_per_language_narration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "film.json").write_text(
+                json.dumps({
+                    "languages": ["zh", "en"],
+                    "shots": [{"id": "s1", "narration": {"zh": "第一句。"}}],
+                }),
+                encoding="utf-8",
+            )
+            missing = tts_kokoro.collect_missing_clips(proj)
+            self.assertEqual([(m["lang"], m["text"]) for m in missing], [("zh", "第一句。")])
+
+    def test_command_voiceover_points_motion_use_at_bridge(self):
+        vo = tts_kokoro.command_voiceover("/venv/bin/python", "zm_yunxi", ["zh"])
+        self.assertEqual(vo["engine"], "command")
+        self.assertEqual(vo["command"][0], "/venv/bin/python")
+        self.assertEqual(vo["command"][-1], "--bridge")
+        self.assertEqual(vo["voices"], {"zh": "zm_yunxi"})
+
 
 class TestExplainerCliTtsFallback(unittest.TestCase):
     def test_auto_mode_allows_missing_azure_key_and_uploads_kokoro(self):
