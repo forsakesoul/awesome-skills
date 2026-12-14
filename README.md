@@ -27,7 +27,9 @@ An agent skill is a packaged capability that a compatible AI coding agent can in
 
 | Skill | Description |
 |---|---|
-| [`long-task`](./long-task) | 保存职责、版本、证据和下一步；换执行会话时核对旧执行与接手边界，用户要求压缩时在 Herdr 的 Codex / Claude / Pi 原会话中原生压缩并恢复。普通 checkpoint 和 Claude 原始备份各自按需使用。 |
+| [`long-task`](./long-task) | 交接任务时核对职责、版本和验证证据，按变化补验。支持在 Herdr 中按需压缩并恢复原会话。 |
+| [`review-changes`](./review-changes) | 审查 PR、分支和工作区改动，从真实调用路径验证缺陷，复审时核对原反例与新增差异。 |
+| [`diagnose-regression`](./diagnose-regression) | 对比正常与异常样本，定位功能、性能或资源用量回归，说明证据能支持的结论。 |
 | [`project-commit`](./project-commit) | 扫描 `projects.json` 中配置的多个仓库，生成提交计划，确认后按已审阅的路径批量提交，可选推送。提交信息默认按本地规则生成；只有用户授权并显式加 `--external-model` 时才调用外部模型。支持 `--dry-run`、`--project`、`--message`。 |
 | [`sync-as-built-docs`](./sync-as-built-docs) | 审计已经合并、测试或发布的实现，并同步过时或缺失的 README、架构、API 契约、部署、运维及验证文档。 |
 
