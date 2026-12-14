@@ -49,7 +49,7 @@ An agent skill is a packaged capability that a compatible AI coding agent can in
 
 | Skill | Description |
 |---|---|
-| [`voyage-theme`](./voyage-theme) | 航海手账网页主题：羊皮纸、深海蓝、红黄点缀与手写标题，提供主页骨架和知识库阅读变体，参考 herdr-nakama。 |
+| [`voyage-theme`](./voyage-theme) | 航海手账网页主题：羊皮纸、深海蓝、红黄点缀与手写标题，提供主页骨架和知识库阅读变体，参考 Nakama。 |
 
 <!-- Add new skills here, grouped by category. Keep entries one-line. -->
 
