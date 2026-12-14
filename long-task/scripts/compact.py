@@ -271,7 +271,7 @@ def git_snapshot(cwd):
     return result
 
 
-# Cross-process contract shared with Nakama (forsakesoul/herdr-nakama, cmd/nakama/compactgate.go):
+# Cross-process contract shared with Nakama (forsakesoul/nakama, cmd/nakama/compactgate.go):
 # locks/<D>/ marks a compaction window; input/<D>.lock is an flock held by both sides so that
 # "start compacting" and "submit a prompt" never interleave. D is the sha256 of
 # json.dumps({pane_id, terminal_id, session}, sort_keys=True). `contract` prints
