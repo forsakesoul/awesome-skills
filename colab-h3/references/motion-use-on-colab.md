@@ -2,6 +2,63 @@
 
 适用于不需要 GPU 的代码动画讲解片：Chrome 系统库、motion-use 安装、渲染、响度处理、压制与 Drive 归档全部放在 Colab 云端，本机只编辑工程并接收几 MB 级的最终成品。
 
+## 配音前先查 Drive 权重
+
+先区分两种入口。网页中的 Drive 文件夹和 CLI 的 `drive.file` 可见范围可能不同。新运行时没有挂载 `/content/drive`，不能据此认定没有缓存。
+
+- **网页挂载**　查 `/content/drive/MyDrive/TTS-Model-Cache/`。已核对目录内有 `Kokoro-82M/kokoro-v1_0.pth`、`Qwen3-TTS-12Hz-0.6B-CustomVoice/`、`VoxCPM2/`。当时未见 CosyVoice2。
+- **CLI**　从本机配置的 Drive 根目录（当前名为 `ComfyUI Model Cache`）进入 `TTS-Model-Cache/`。里面是下表两个独立 ZIP。按需恢复到 Colab，不经过 Mac。已有可用目录时跳过恢复。API 看不到文件时先核对账号、目录与授权，不要直接重新拉取模型。
+
+| 用途 | 文件 | 字节数 | Drive 回读 MD5 |
+| --- | --- | ---: | --- |
+| 中文男声、混读参考音 | Kokoro-82M.zip | 363331899 | f3316cd47ed267df2be57c6ac72e9df1 |
+| 含英文专名的旁白 | CosyVoice2-0.5B.zip | 4856507374 | 1e7436953cdb11b5d1ecfce8dcde88cb |
+
+**CLI 恢复步骤**　现有一键脚本不会自动解开这些 ZIP。在同一会话的配音步骤之前，按主文档的短期令牌流程上传 `drive_cache.py` 与一次性令牌文件。在 Colab 端执行以下函数。参数 `root` 来自本机 `drive_cache_id_from_config()`，`api` 由 `drive_cache.open_drive_from_token(token_file=...)` 建立。只需纯中文时只恢复 Kokoro。
+
+```python
+from pathlib import Path
+from zipfile import ZipFile
+from googleapiclient.http import MediaIoBaseDownload
+import drive_cache as dc
+
+def restore_tts(api, root, name):
+    digest = {"Kokoro-82M": "f3316cd47ed267df2be57c6ac72e9df1",
+              "CosyVoice2-0.5B": "1e7436953cdb11b5d1ecfce8dcde88cb"}[name]
+    folder = dc.drive_folder(api, root, "TTS-Model-Cache", False)
+    if not folder:
+        raise FileNotFoundError("TTS-Model-Cache")
+    archive = Path("/content") / (name + ".zip")
+    target = Path("/content/tts-models") / name
+    mark = target / ".verified-md5"
+    required = ["llm.pt", "flow.pt", "hift.pt"] if name.startswith("Cosy") else ["kokoro-v1_0.pth", "voices/zm_yunxi.pt", "config.json"]
+    def ready():
+        return all((target / f).is_file() and (target / f).stat().st_size for f in required)
+    if mark.exists() and mark.read_text() == digest and ready():
+        return str(target)
+    item = dc.drive_find(api, folder, archive.name)
+    if not item or item.get("md5Checksum") != digest:
+        raise ValueError("Check the Drive folder and model version")
+    if not archive.exists() or dc.file_md5(archive) != digest:
+        with archive.open("wb") as out:
+            req = MediaIoBaseDownload(out, api.get_media(fileId=item["id"]), chunksize=32<<20)
+            done = False
+            while not done:
+                _, done = req.next_chunk(num_retries=4)
+    if dc.file_md5(archive) != digest:
+        raise ValueError("Cache checksum mismatch")
+    with ZipFile(archive) as z:
+        z.extractall(target)
+    if not ready():
+        raise ValueError("Missing model files")
+    mark.write_text(digest)
+    return str(target)
+```
+
+将返回的绝对目录作为对应模型的 `model_dir` 传入。使用 command 桥时给子进程传 `KOKORO_MODEL_DIR`、`COSYVOICE_MODEL_DIR`。混读还需要一段纯中文参考音。现有 `ensure_reference()` 把 `model_dir` 写成了 `None`，单设环境变量不能防止它再次下载。CLI 未挂载 Drive 时，在本次 Colab 工作目录里的脚本副本中，将该处的 `"model_dir": None` 换为 `"model_dir": os.environ["KOKORO_MODEL_DIR"]`，再运行配音。不要改动挂载点或覆盖原包。
+
+纯中文用 Kokoro `zm_yunxi`，英文或混读用 CosyVoice2，混合工程按镜头分组。保留 Drive 原包，变更版本另存并重新核对 MD5。
+
 ## 首选：`google-colab-cli` 一键云端渲染
 
 ```sh
