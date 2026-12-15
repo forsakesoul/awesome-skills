@@ -67,7 +67,7 @@ DIM_TEXT = re.compile(r'\x1b\[2m(?:\x1b\[(?:38|48);[0-9;]+m)*[^\x1b]*\x1b\[0m')
 # Codex's default theme leaves padding unstyled; codex 0.174 draws a full-width rule above and below the prompt row.
 DEFAULT_CODEX_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[1m›\x1b\[0m \x1b\[0m\x1b\[2m[^\x1b]+\x1b\[0m$')
 BORDERED_CODEX_EMPTY = re.compile(r'^\x1b\[0m\x1b\[1m›(?: \x1b\[0m|\x1b\[0m \x1b\[0m)\x1b\[2m[^\x1b]+\x1b\[0m$')
-AGY_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[38;2;66;133;244m>\x1b\[0m \x1b\[0m\x1b\[38;2;95;99;104m[^\x1b]+\x1b\[0m$')
+AGY_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[38;2;66;133;244m>(?:\x1b\[0m \x1b\[0m| \x1b\[0m)\x1b\[38;2;95;99;104m[^\x1b]+\x1b\[0m$')
 
 
 def empty_composer(kind, screen):
