@@ -4,7 +4,10 @@
 
 ## 运行条件
 
-自动控制适用于 Herdr 中的 Codex CLI、Claude Code、Pi 和 agy（Antigravity CLI）交互会话，需要 `python3`、可用的 `herdr` CLI、`HERDR_ENV=1`、`HERDR_PANE_ID` 和可确认的原生 session。只控制调用者自己的 pane，沿用继承的本机/服务器环境；不查找焦点窗口，不选择其他 Agent，不重启或改启动模式。
+自动控制适用于 Herdr 或 Rex 中的 Codex CLI、Claude Code、Pi 和 agy（Antigravity CLI）交互会话，需要 `python3` 和可确认的原生 session。只控制调用者自己的 pane 或 block，沿用继承的本机/服务器环境；不查找焦点窗口，不选择其他 Agent，不重启或改启动模式。
+
+- **Herdr**：可用的 `herdr` CLI、`HERDR_ENV=1` 和 `HERDR_PANE_ID`。Herdr 运行在 Rex 终端里时以 Herdr 为准。
+- **Rex**：`REX_BLOCK` 必须与 `rex whoami` 读回的 block 一致；`rex` 依次取 `REX_BIN_DIR`、`PATH`、Rex for Mac 的默认安装位置，且从不自动拉起 Rex server。Rex 不提供 agent session，按上报状态（OSC 7501）的进程反查：Claude 读 `sessions/<pid>.json`，Pi 读 Rex 记录的恢复命令，Codex 与 agy 读进程打开的会话文件，只有一个候选时才算确认。Codex 需以 `--no-daemon` 启动，否则会话文件不在该进程上，按无法确认 session 处理（Nakama 启动的成员已带此参数）。
 
 桌面独立会话、未识别引擎或无可靠原生完成证据时，保存 checkpoint 并说明自动控制不可用，提供用户手动原生压缩的恢复入口；不把普通总结叫作压缩成功。
 
@@ -14,7 +17,7 @@
 
 ## 与投递方的互斥
 
-`start` 在 `compactions/input/<D>.lock` 上持有 flock 时才创建压缩锁 `compactions/locks/<D>/`，`D` 为 `json.dumps({pane_id, terminal_id, session}, sort_keys=True)` 的 sha256。Nakama 投递前在同一把锁内检查压缩锁，所以"开始压缩"与"提交 prompt"不会交错；锁文件不删除，持有者退出时由内核释放。输入锁被占用超过 10 秒时 `start` 报 `input lock busy` 并且不建压缩锁，稍后重试即可。`compact.py contract` 输出契约版本与支持的引擎列表（`{"input_lock": 1, "agents": ["claude", "codex", "pi", "agy"]}`），供调用方确认已安装的版本支持互斥及对应引擎。修改锁路径、摘要或语义须与 Nakama 同步。
+`start` 在 `compactions/input/<D>.lock` 上持有 flock 时才创建压缩锁 `compactions/locks/<D>/`，`D` 为 `json.dumps({pane_id, terminal_id, session}, sort_keys=True)` 的 sha256。Nakama 投递前在同一把锁内检查压缩锁，所以"开始压缩"与"提交 prompt"不会交错；锁文件不删除，持有者退出时由内核释放。输入锁被占用超过 10 秒时 `start` 报 `input lock busy` 并且不建压缩锁，稍后重试即可。`compact.py contract` 输出契约版本与支持的引擎列表和宿主列表（`{"input_lock": 1, "agents": ["claude", "codex", "pi", "agy"], "hosts": ["herdr", "rex"]}`），供调用方确认已安装的版本支持互斥及对应引擎和宿主。Rex 下 `pane_id` 是 block ID，`terminal_id` 是 `pid:<block 顶层进程 pid>`。修改锁路径、摘要或语义须与 Nakama 同步。
 
 ## Nakama 自动压缩的安装要求
 
@@ -24,6 +27,7 @@ Nakama 只执行可信安装里的 `contract`，并且要求成员引擎能加�
 - **副本**：项目目录（启动目录到 Git 根）、插件或引擎配置声明的目录里，只要还有一份 long-task，就判为 `long_task_untrusted_copy`，即使内容和用户级安装完全相同。删掉项目内的副本即可恢复。
 - **无法确认的来源**：来源目录读不到，或引擎配置里有 Nakama 不解析的 Skill 来源（如 agy 的 `skills.json`）时，判为 `long_task_coverage_unproven`。
 - **`agents` 字段**：必须是字符串数组。缺少该字段时按旧版处理；为 `null` 或其他值时视为不支持任何引擎，判为 `long_task_no_engine`。
+- **`hosts` 字段**：缺少时按只支持 Herdr 的旧版处理；编组所在宿主不在列表中时判为 `long_task_no_host`（例如 Rex 编组遇到旧版安装）。
 - **contract 执行**：Nakama 以 `python3 -I` 运行，限时 5 秒。以退出码 2 结束按不支持 `contract` 的旧版处理；超时、其他失败或输出不是 JSON 时判为 `long_task_contract_failed`。
 - **不在判定范围内**：会话中 `/add-dir`、启动参数临时加入的 Skill 目录。
 
@@ -71,6 +75,6 @@ python3 <skill-dir>/scripts/compact.py start --capsule <私有 capsule.json>
 
 Herdr 的部分引擎不返回 `interactive_ready`；缺少该字段时仍须同时满足本次原生结束/压缩证据、同一身份和 `idle/done` 状态。字段存在但不是 `true` 时继续阻断。`state.json` 的 observation 记录实际状态、该可选字段和结束标记是否已识别，便于定位等待超时。
 
-投递压缩和恢复前都会检查当前 pane 的可见输入框。有草稿、视口停在历史记录或无法识别输入框时等待；超时保留锁，先检查请求的 state.json、控制器是否已退出和原生会话的压缩及恢复记录。再次 start 会列出同锁的候选请求供核对。
+投递压缩和恢复前都会检查当前 pane 的可见输入框。有草稿、视口停在历史记录或无法识别输入框时等待；Rex 抓取的是终端底部一屏，与客户端视口位置无关，投递用粘贴事件加回车。超时保留锁，先检查请求的 state.json、控制器是否已退出和原生会话的压缩及恢复记录。再次 start 会列出同锁的候选请求供核对。
 
 状态复核和 CLI 投递是分开的操作，发送前会再查一次，但无法原子排除恰在投递瞬间到达的输入；自动流程期间应让当前会话独占输入。恢复角色仍须核对最新消息和取消状态，不能因收到恢复包就忽略新指令。

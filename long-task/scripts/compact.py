@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Preserve a role checkpoint, compact its Herdr TUI once, then request restoration."""
+"""Preserve a role checkpoint, compact its Herdr or Rex TUI once, then request restoration."""
 import argparse
 import contextlib
 from datetime import datetime, timezone
 import fcntl
+import functools
 import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 import time
+import urllib.parse
 import uuid
 
 
@@ -59,6 +62,153 @@ def herdr(*args, raw=False):
             code = 'cli_failed'
         raise RuntimeError('Herdr command failed: ' + str(code))
     return result.stdout if raw else json.loads(result.stdout)
+
+
+def host():
+    # Rex is a GUI terminal, so a Herdr pane may also inherit the outer REX_BLOCK; Herdr wins.
+    if os.environ.get('HERDR_ENV') == '1':
+        return 'herdr'
+    require(bool(os.environ.get('REX_BLOCK')), 'automatic compaction requires a Herdr- or Rex-managed TUI')
+    return 'rex'
+
+
+def rex(*args, raw=False, stdin=None):
+    directory = os.environ.get('REX_BIN_DIR')
+    binary = str(Path(directory) / 'rex') if directory else shutil.which('rex') or str(
+        Path.home() / 'Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex')
+    result = subprocess.run([binary, '--autostart=false', *args], input=stdin,
+                            capture_output=True, text=True, timeout=15)
+    # Output can contain conversation text; keep only the exit code.
+    require(result.returncode == 0, f'Rex command failed: exit {result.returncode}')
+    return result.stdout if raw else json.loads(result.stdout)
+
+
+@functools.cache
+def rex_session(block):
+    for item in rex('api', 'call', 'session.list').get('sessions', []):
+        blocks = rex('api', 'call', '-s', item['session_id'], 'session.list_blocks').get('blocks', [])
+        if any(b.get('block_id') == block for b in blocks):
+            return item['session_id']
+    raise RuntimeError('Rex block not found')
+
+
+def rex_call(block, method):
+    return rex('block', 'call', '-s', rex_session(block), '-b', block, method)
+
+
+# Same mapping and session lookup as Nakama (forsakesoul/nakama, internal/runtime/rex): the lock key needs identical
+# pane_id (block), terminal_id (pid:<block top-level process>) and session on both sides.
+REX_APPS = {'claude-code': 'claude', 'codex': 'codex', 'pi': 'pi', 'antigravity': 'agy'}
+REX_OPEN_SESSION = {
+    'codex': re.compile(r'/sessions/\d{4}/\d{2}/\d{2}/rollout-[^/]*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$'),
+    'agy': re.compile(r'/antigravity-cli/brain/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/|$)'),
+}
+
+
+def rex_agent_session(block, kind, pid):
+    """Rex reports no agent session; resolve it from the reporting process and accept exactly one candidate."""
+    if not pid:
+        return None
+    if kind == 'claude':
+        base = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
+        try:
+            value = json.loads((base / 'sessions' / f'{pid}.json').read_text())
+        except (OSError, ValueError):
+            return None
+        return value.get('sessionId') if value.get('pid') == pid else None
+    if kind == 'pi':
+        for record in rex_call(block, 'program_resume_records').get('records', []):
+            command = record.get('command') or []
+            if record.get('owner', {}).get('pid') == pid and record.get('program') == 'pi' and '--session' in command[:-1]:
+                return command[command.index('--session') + 1]
+        return None
+    # Codex (started with --no-daemon) and agy keep their session files open.
+    out = subprocess.run(['lsof', '-n', '-P', '-F', 'n', '-p', str(pid)], capture_output=True, text=True, timeout=15).stdout
+    return rex_open_session(kind, [line[1:] for line in out.splitlines() if line.startswith('n')])
+
+
+def rex_open_session(kind, paths):
+    found = {m[1] for path in paths if (m := REX_OPEN_SESSION[kind].search(path))}
+    return found.pop() if len(found) == 1 else None
+
+
+def rex_cwd(block, process):
+    try:
+        url = urllib.parse.urlparse(rex_call(block, 'pwd').get('pwd') or '')
+        if url.scheme == 'file' and url.path:
+            return urllib.parse.unquote(url.path)
+    except (RuntimeError, ValueError):
+        pass
+    return (process.get('foreground') or {}).get('cwd') or (process.get('child') or {}).get('cwd')
+
+
+def rex_terminal(process):
+    pid = (process.get('child') or {}).get('pid')
+    return f'pid:{pid}' if pid else None
+
+
+def rex_agent(block):
+    """Shape a Rex block like Herdr's `agent get` result."""
+    records = [r for r in rex_call(block, 'program_status').get('records', []) if r.get('app')]
+    # A blocked child record (startup/trust dialog) blocks the whole agent; otherwise use the root record.
+    record = (next((r for r in records if r.get('state') == 'blocked'), None)
+              or next((r for r in records if not r.get('id')), None) or (records[0] if records else {}))
+    process = rex_call(block, 'process')
+    kind = REX_APPS.get(record.get('app'))
+    state = record.get('state')
+    return {'name': '', 'pane_id': block, 'terminal_id': rex_terminal(process), 'agent': kind,
+            'agent_status': (state if state in ('working', 'blocked', 'done', 'idle') else 'idle') if record else None,
+            'cwd': rex_cwd(block, process),
+            'agent_session': {'value': rex_agent_session(block, kind, record.get('owner', {}).get('pid')) if kind else None}}
+
+
+REX_CSI = re.compile(r'\x1b\[([0-9;?]*)([@-~])')
+REX_OSC = re.compile(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')
+REX_OTHER_ESC = re.compile(r'\x1b[()][0-9A-Za-z]|\x1b[=>78]')
+
+
+def rex_visible(vt, rows):
+    """Normalize a Rex VT capture to Herdr's per-row SGR text and keep the bottom screen."""
+    vt = REX_OTHER_ESC.sub('', REX_OSC.sub('', vt.replace('\r\n', '\n').removesuffix('\n')))
+    vt = REX_CSI.sub(lambda m: m[0] if m[2] == 'm' else ' ' * max(int(m[1]) if m[1].isdigit() else 1, 1)
+                     if m[2] == 'C' else '', vt)
+    return '\n'.join(vt.replace('\r', '').split('\n')[-rows:])
+
+
+def caller_pane():
+    if host() == 'rex':
+        block = os.environ['REX_BLOCK']
+        require(rex('whoami', '--json').get('block_id') == block, 'REX_BLOCK does not match rex whoami')
+        return block
+    pane = os.environ.get('HERDR_PANE_ID')
+    require(pane, 'HERDR_PANE_ID is required; no focused-pane fallback')
+    return pane
+
+
+def pane_view(pane):
+    """Return (terminal_id, scrolled to bottom, reader of the visible ANSI screen)."""
+    if host() == 'rex':
+        def read():
+            rows = rex_call(pane, 'size')['rows']
+            require(rows > 0, 'Rex block size is unavailable')
+            return rex_visible(rex('capture', '-s', rex_session(pane), '-b', pane, '--format', 'vt', raw=True), rows)
+        # Rex captures the bottom screen whatever the client viewport shows.
+        return rex_terminal(rex_call(pane, 'process')), True, read
+    view = herdr('pane', 'get', pane)['result']['pane']
+    return (view.get('terminal_id'), view.get('scroll', {}).get('offset_from_bottom') == 0,
+            lambda: herdr('pane', 'read', pane, '--source', 'visible', '--format', 'ansi', raw=True))
+
+
+def prompt_pane(pane, text):
+    if host() == 'herdr':
+        herdr('agent', 'prompt', pane, text)
+        return
+    session = rex_session(pane)
+    # A paste event keeps a multi-line prompt from being submitted line by line.
+    event = {'session_id': session, 'block_id': pane, 'event': {'type': 'paste', 'payload': {'text': text}}}
+    rex('api', 'call', '-s', session, 'block.event', '-', raw=True, stdin=json.dumps(event))
+    time.sleep(0.3)  # let the TUI finish the paste so Enter is not folded into it
+    rex('send-key', '-s', session, '-b', pane, 'enter', raw=True)
 
 
 SGR = re.compile(r'\x1b\[[0-9;]*m')
@@ -111,7 +261,7 @@ AGY_UUID = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 
 
 def agent(pane):
-    value = herdr('agent', 'get', pane).get('result', {}).get('agent', {})
+    value = rex_agent(pane) if host() == 'rex' else herdr('agent', 'get', pane).get('result', {}).get('agent', {})
     session = value.get('agent_session') or {}
     identity = {key: value.get(key) for key in ['name', 'pane_id', 'terminal_id', 'agent']}
     identity['session'] = session.get('value')
@@ -275,9 +425,10 @@ def git_snapshot(cwd):
 # locks/<D>/ marks a compaction window; input/<D>.lock is an flock held by both sides so that
 # "start compacting" and "submit a prompt" never interleave. D is the sha256 of
 # json.dumps({pane_id, terminal_id, session}, sort_keys=True). `contract` prints
-# {"input_lock": 1, "agents": [...]}. Change both repos together.
+# {"input_lock": 1, "agents": [...], "hosts": [...]}. Change both repos together.
 INPUT_LOCK_CONTRACT = 1
 SUPPORTED_AGENTS = ['claude', 'codex', 'pi', 'agy']
+SUPPORTED_HOSTS = ['herdr', 'rex']
 
 
 def identity_digest(identity):
@@ -303,8 +454,7 @@ def input_lock(root, identity, wait=10.0):
 
 
 def start(args):
-    pane = os.environ.get('HERDR_PANE_ID')
-    require(pane, 'HERDR_PANE_ID is required; no focused-pane fallback')
+    pane = caller_pane()
     current, identity = agent(pane)
     require(identity['pane_id'] == pane, 'caller pane identity changed')
     require(Path(current.get('cwd', '')).resolve() == Path.cwd().resolve(), 'agent cwd does not match caller cwd')
@@ -424,17 +574,16 @@ def run(args):
             require(ready, 'agent became busy before submission')
             if prompt == '/compact' and fresh_compactions(records):
                 return
-            view = herdr('pane', 'get', pane)['result']['pane']
-            require(view.get('terminal_id') == request['identity']['terminal_id'], 'pane identity changed')
-            if view.get('scroll', {}).get('offset_from_bottom') == 0 and empty_composer(
-                    kind, herdr('pane', 'read', pane, '--source', 'visible', '--format', 'ansi', raw=True)):
+            terminal, bottom, read = pane_view(pane)
+            require(terminal == request['identity']['terminal_id'], 'pane identity changed')
+            if bottom and empty_composer(kind, read()):
                 break
             remaining = started + request['timeout'] - time.monotonic()
             require(remaining > 0, timeout_error)
             time.sleep(min(0.5, remaining))
-        # shortcut: Herdr 0.9.5 reads and submits separately; use atomic submission when available.
+        # shortcut: Herdr 0.9.5 and Rex read and submit separately; use atomic submission when available.
         require(time.monotonic() - started < request['timeout'], 'deadline exceeded before submission')
-        herdr('agent', 'prompt', pane, prompt)
+        prompt_pane(pane, prompt)
 
     try:
         stable = 0
@@ -488,9 +637,9 @@ def main():
     sub.add_parser('contract', help='print the cross-process contract version for callers such as Nakama')
     args = parser.parse_args()
     if args.command == 'contract':
-        print(json.dumps({'input_lock': INPUT_LOCK_CONTRACT, 'agents': SUPPORTED_AGENTS}))
+        print(json.dumps({'input_lock': INPUT_LOCK_CONTRACT, 'agents': SUPPORTED_AGENTS, 'hosts': SUPPORTED_HOSTS}))
         return
-    require(os.environ.get('HERDR_ENV') == '1', 'automatic compaction requires HERDR_ENV=1')
+    host()
     require(args.command != 'start' or 0 < args.timeout <= 600, 'timeout must be in (0, 600] seconds')
     (start if args.command == 'start' else run)(args)
 

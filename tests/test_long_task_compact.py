@@ -85,6 +85,48 @@ elif args[:2] == ['agent', 'prompt']:
 else:
     sys.exit(2)
 '''
+# Rex host fake: answers rex CLI calls from the same config and forwards prompts to the Herdr fake, which
+# writes the native transcript events.
+FAKE_REX = r'''#!/usr/bin/env python3
+import json, os, pathlib, re, subprocess, sys, urllib.parse
+root = pathlib.Path(os.environ['COMPACT_FIXTURE'])
+assert sys.argv[1] == '--autostart=false'
+args = sys.argv[2:]
+herdr = lambda *a: subprocess.run([str(root / 'herdr'), *a], capture_output=True, text=True)
+agent = json.loads(herdr('agent', 'get', 'x').stdout)['result']['agent']
+block, session = 'block:b1', 'session:s1'
+screen = lambda: herdr('pane', 'read', block).stdout.rstrip('\n')
+out = None
+if args == ['whoami', '--json']:
+    out = {'block_id': block}
+elif args == ['api', 'call', 'session.list']:
+    out = {'sessions': [{'session_id': 'session:s0'}, {'session_id': session}]}
+elif args[:3] == ['api', 'call', '-s'] and args[4] == 'session.list_blocks':
+    out = {'blocks': [{'block_id': block}] if args[3] == session else []}
+elif args[:6] == ['block', 'call', '-s', session, '-b', block]:
+    out = {'program_status': {'records': [{'app': {'claude': 'claude-code', 'pi': 'pi'}[agent['agent']],
+                                           'state': agent['agent_status'], 'owner': {'pid': 4242}}]},
+           'process': {'child': {'pid': 77, 'name': 'login', 'cwd': '/'}, 'foreground': {'pid': 4242, 'name': 'node'}},
+           'pwd': {'pwd': 'file://host' + urllib.parse.quote(agent['cwd'])},
+           'program_resume_records': {'records': [{'program': 'pi', 'owner': {'pid': 4242},
+                                                   'command': ['pi', '--session', agent['agent_session']['value']]}]},
+           'size': {'rows': len(screen().split('\n'))}}[args[6]]
+elif args == ['capture', '-s', session, '-b', block, '--format', 'vt']:
+    vt = re.sub(' {2,}', lambda m: f'\x1b[{len(m[0])}C', screen()).replace('\n', '\r\n')
+    print('\x1b]0;title\x07history\r\n' + vt + '\r\n', end='')
+    sys.exit(0)
+elif args == ['api', 'call', '-s', session, 'block.event', '-']:
+    event = json.load(sys.stdin)
+    assert event['block_id'] == block and event['event']['type'] == 'paste'
+    (root / 'pasted.txt').write_text(event['event']['payload']['text'])
+    out = {}
+elif args == ['send-key', '-s', session, '-b', block, 'enter']:
+    result = herdr('agent', 'prompt', block, (root / 'pasted.txt').read_text())
+    sys.exit(result.returncode)
+else:
+    sys.exit(3)
+print(json.dumps(out))
+'''
 
 
 class AutoCompact(unittest.TestCase):
@@ -97,7 +139,8 @@ class AutoCompact(unittest.TestCase):
         self.fake = self.root / 'herdr'
         self.fake.write_text(FAKE)
         self.fake.chmod(0o700)
-        self.env = {**os.environ, 'HOME': str(self.root), 'XDG_STATE_HOME': str(self.root / 'state'),
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith(('REX_', 'HERDR_'))}
+        self.env = {**inherited, 'HOME': str(self.root), 'XDG_STATE_HOME': str(self.root / 'state'),
                     'HERDR_ENV': '1', 'HERDR_PANE_ID': 'w1:p1', 'HERDR_BIN_PATH': str(self.fake),
                     'COMPACT_FIXTURE': str(self.root)}
         self.capsule = self.root / 'capsule.json'
@@ -185,8 +228,8 @@ class AutoCompact(unittest.TestCase):
             self.config['agent']['interactive_ready'] = True
         self.write_config()
 
-    def wait(self, phase):
-        until = time.monotonic() + 10
+    def wait(self, phase, limit=10):
+        until = time.monotonic() + limit
         while time.monotonic() < until:
             state = json.loads((self.directory / 'state.json').read_text())
             if state['phase'] == phase:
@@ -215,7 +258,8 @@ class AutoCompact(unittest.TestCase):
             self.assertEqual(compact.identity_digest(identity), expected)
         result = self.command('contract', env={k: v for k, v in self.env.items() if k != 'HERDR_ENV'})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {'input_lock': 1, 'agents': ['claude', 'codex', 'pi', 'agy']})
+        self.assertEqual(json.loads(result.stdout), {'input_lock': 1, 'agents': ['claude', 'codex', 'pi', 'agy'],
+                                                     'hosts': ['herdr', 'rex']})
 
     def test_start_waits_for_the_shared_input_lock(self):
         import fcntl
@@ -256,6 +300,67 @@ class AutoCompact(unittest.TestCase):
                 self.assertEqual(json.loads((self.directory / 'capsule.json').read_text())['role'], 'advisor')
                 self.assertEqual((self.directory / 'capsule.json').stat().st_mode & 0o777, 0o600)
                 self.assertEqual(self.directory.stat().st_mode & 0o777, 0o700)
+
+    def rex_env(self):
+        fake = self.root / 'rex'
+        fake.write_text(FAKE_REX)
+        fake.chmod(0o700)
+        sessions = self.root / '.claude/sessions'
+        sessions.mkdir(parents=True, exist_ok=True)
+        (sessions / '4242.json').write_text(json.dumps({'pid': 4242, 'sessionId': 'session-test'}))
+        env = {k: v for k, v in self.env.items() if not k.startswith('HERDR_')}
+        return {**env, 'REX_BLOCK': 'block:b1', 'REX_BIN_DIR': str(self.root)}
+
+    def test_rex_host_compacts_once_then_restores_same_role(self):
+        self.env = self.rex_env()
+        for kind in ['claude', 'pi']:
+            with self.subTest(kind=kind):
+                self.configure(kind)
+                (self.root / 'calls.jsonl').unlink(missing_ok=True)
+                self.start(timeout=20)  # each fake rex call spawns two interpreters
+                request = json.loads((self.directory / 'request.json').read_text())
+                self.assertEqual({k: request['identity'][k] for k in ['name', 'pane_id', 'terminal_id', 'session']},
+                                 {'name': '', 'pane_id': 'block:b1', 'terminal_id': 'pid:77', 'session': 'session-test'})
+                time.sleep(0.15)
+                self.assertEqual(self.calls(), [], 'never inject into the current model turn')
+                self.ready()
+                self.wait('restore_sent', limit=20)
+                calls = self.calls()
+                self.assertEqual([c[2] for c in calls], ['block:b1', 'block:b1'])
+                self.assertEqual(calls[0][-1], '/compact')
+                self.assertIn('LONG_TASK_RESTORE', calls[1][-1])
+
+    def test_rex_draft_blocks_submission(self):
+        self.env = self.rex_env()
+        self.configure('claude')
+        self.config['screen_compact'] = '────────\n❯\xa0local draft\n────────'
+        self.write_config()
+        self.start(timeout=1.5)
+        self.ready()
+        self.wait('blocked')
+        self.assertEqual(self.calls(), [])
+
+    def test_rex_caller_mismatch_fails_before_control(self):
+        env = {**self.rex_env(), 'REX_BLOCK': 'block:other'}
+        self.configure('claude')
+        result = self.command('start', '--capsule', str(self.capsule), env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('REX_BLOCK does not match', result.stderr)
+
+    def test_rex_visible_screen_and_open_file_sessions_match_nakama(self):
+        # Same fixture as Nakama's spec/conformance/v1/rex/terminal.json; change both repos together.
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compact
+        fixture = json.loads((ROOT / 'tests/fixtures/rex_terminal.json').read_text())
+        for case in fixture['screen']:
+            with self.subTest(case=case['name']):
+                screen = compact.rex_visible(case['vt'], case['rows'])
+                self.assertEqual(screen, case['screen'])
+                if case.get('kind'):
+                    self.assertEqual(compact.empty_composer(case['kind'], screen), case['name'].endswith('_empty'))
+        for case in fixture['open_files']:
+            with self.subTest(paths=case['paths']):
+                self.assertEqual(compact.rex_open_session(case['kind'], case['paths']) or '', case['session'])
 
     def test_idle_and_old_compaction_never_prove_current_completion(self):
         self.configure(mode='stall')
