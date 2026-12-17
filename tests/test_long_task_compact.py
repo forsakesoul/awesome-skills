@@ -362,6 +362,14 @@ class AutoCompact(unittest.TestCase):
             with self.subTest(paths=case['paths']):
                 self.assertEqual(compact.rex_open_session(case['kind'], case['paths']) or '', case['session'])
 
+    def test_rex_pi_session_requires_unique_candidate(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compact
+        rec = lambda pid, sid, program='pi': {'program': program, 'owner': {'pid': pid}, 'command': ['pi', '--session', sid]}
+        self.assertEqual(compact.rex_pi_session([rec(1, 'a'), rec(1, 'a'), rec(2, 'b')], 1), 'a')
+        self.assertIsNone(compact.rex_pi_session([rec(1, 'a'), rec(1, 'b')], 1))
+        self.assertIsNone(compact.rex_pi_session([rec(2, 'a'), rec(1, 'b', 'codex')], 1))
+
     def test_idle_and_old_compaction_never_prove_current_completion(self):
         self.configure(mode='stall')
         self.append({'type': 'compacted', 'timestamp': '2020-01-01T00:00:00Z', 'payload': {'message': 'old'}})
