@@ -117,14 +117,20 @@ def rex_agent_session(block, kind, pid):
             return None
         return value.get('sessionId') if value.get('pid') == pid else None
     if kind == 'pi':
-        for record in rex_call(block, 'program_resume_records').get('records', []):
-            command = record.get('command') or []
-            if record.get('owner', {}).get('pid') == pid and record.get('program') == 'pi' and '--session' in command[:-1]:
-                return command[command.index('--session') + 1]
-        return None
+        return rex_pi_session(rex_call(block, 'program_resume_records').get('records', []), pid)
     # Codex (started with --no-daemon) and agy keep their session files open.
     out = subprocess.run(['lsof', '-n', '-P', '-F', 'n', '-p', str(pid)], capture_output=True, text=True, timeout=15).stdout
     return rex_open_session(kind, [line[1:] for line in out.splitlines() if line.startswith('n')])
+
+
+def rex_pi_session(records, pid):
+    # Rex keeps one record per launch; `chosen` only predicts the next restart, so two sessions for this pid mean unknown.
+    found = set()
+    for record in records:
+        command = record.get('command') or []
+        if record.get('owner', {}).get('pid') == pid and record.get('program') == 'pi' and '--session' in command[:-1]:
+            found.add(command[command.index('--session') + 1])
+    return found.pop() if len(found) == 1 else None
 
 
 def rex_open_session(kind, paths):
