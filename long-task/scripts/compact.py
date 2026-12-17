@@ -226,6 +226,9 @@ BORDERED_CODEX_EMPTY = re.compile(r'^\x1b\[0m\x1b\[1m›(?: \x1b\[0m|\x1b\[0m \x
 AGY_PLACEHOLDER = re.compile(r'^\x1b\[0m\x1b\[38;2;66;133;244m>(?:\x1b\[0m \x1b\[0m| \x1b\[0m)\x1b\[38;2;95;99;104m[^\x1b]+\x1b\[0m$')
 
 
+CLAUDE_NAMED_BORDER = re.compile(r'─{3,} \S.* ─')
+
+
 def empty_composer(kind, screen):
     rows = screen.replace('\r\n', '\n').split('\n')
     plain = [SGR.sub('', row).rstrip('\r') for row in rows]
@@ -247,7 +250,8 @@ def empty_composer(kind, screen):
     # Only the last bordered editor counts. A multi-row or clipped editor is uncertain.
     for i in reversed(range(2, len(rows))):
         if re.fullmatch('─{3,}', plain[i]):
-            if rows[i-2] != rows[i]:
+            # A named Claude session draws its name into the top border: ──── <name> ─.
+            if rows[i-2] != rows[i] and not (kind == 'claude' and CLAUDE_NAMED_BORDER.fullmatch(plain[i-2])):
                 return False
             if kind == 'pi':
                 return rows[i-1].startswith('\x1b[0m\x1b[7m ') and not plain[i-1].strip()
