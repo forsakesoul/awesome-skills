@@ -20,7 +20,7 @@
     "human": {
       "enabled": true,
       "file_naming": "MMDD.md",
-      "note": "人读版：只写「事 + 进度」，40–70 行；含「需要处理」区（本区可点名 MR / 工单编号），不写 hash / 笔数 / 文件数 / 分支名 / ahead-behind。"
+      "note": "人读版：进展区只写事情和进度，按实际内容定篇幅；含「需要处理」区（本区可点名 MR / 工单编号），进展区不写 hash / 笔数 / 文件数 / 分支名 / ahead-behind。"
     },
     "detail": {
       "enabled": true,
