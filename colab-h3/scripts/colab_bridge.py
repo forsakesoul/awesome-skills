@@ -174,6 +174,14 @@ class ColabCLI:
             timeout=timeout,
         )
 
+    def _short_exec(self, session, code, *, capture=False, limit=120):
+        """短 exec：远端连接卡住时 `--timeout 0` 会永远不返回，这里给本机进程设上限，超时按一次失败处理。"""
+        try:
+            return self.run(["exec", "-s", session, "--timeout", "60"], input_text=code,
+                            capture=capture, check=False, timeout=limit)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess([], 124, stdout="", stderr="timeout")
+
     def run_detached(self, session, code, remote_dir, *, poll_seconds=30, max_poll_failures=10):
         """在运行时后台跑长任务，本机只做短轮询。
 
@@ -198,7 +206,7 @@ class ColabCLI:
             "    pid.write_text(str(p.pid))\n"
         )
         for attempt in range(3):
-            if self.run(["exec", "-s", session, "--timeout", "0"], input_text=launch, check=False).returncode == 0:
+            if self._short_exec(session, launch).returncode == 0:
                 break
             time.sleep(10)
         else:
@@ -213,7 +221,7 @@ class ColabCLI:
         failures, last_tail = 0, None
         while True:
             time.sleep(poll_seconds)
-            res = self.run(["exec", "-s", session, "--timeout", "0"], input_text=probe, capture=True, check=False)
+            res = self._short_exec(session, probe, capture=True)
             state = next((l[9:] for l in res.stdout.splitlines() if l.startswith("JOBSTATE=")), None)
             if res.returncode != 0 or state is None:
                 failures += 1
