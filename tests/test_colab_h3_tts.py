@@ -235,3 +235,27 @@ class TestRenderExplainerTtsDispatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRunDetachedPolling(unittest.TestCase):
+    def test_hung_poll_counts_as_failure_and_recovers(self):
+        import colab_bridge
+        cli = colab_bridge.ColabCLI()
+        calls = []
+
+        def fake_run(args, *, check=True, capture=False, input_text=None, timeout=None):
+            calls.append((list(args), timeout))
+            probes = [c for c in calls if c[0][:1] == ["exec"]]
+            if input_text and "JOBSTATE" in input_text and len(probes) == 2:
+                raise subprocess.TimeoutExpired(args, timeout)
+            return subprocess.CompletedProcess(args, 0, stdout="JOBSTATE=0\nJOBTAIL=done\n", stderr="")
+
+        with mock.patch.object(cli, "upload"), mock.patch.object(cli, "run", side_effect=fake_run), \
+             mock.patch.object(colab_bridge.time, "sleep"):
+            cli.run_detached("s", "print(1)", "/content/x")
+
+        execs = [c for c in calls if c[0][:1] == ["exec"]]
+        self.assertGreaterEqual(len(execs), 3)  # launch, hung probe, successful probe
+        for args, timeout in execs:
+            self.assertNotIn("0", args[args.index("--timeout") + 1:args.index("--timeout") + 2])
+            self.assertIsNotNone(timeout)
