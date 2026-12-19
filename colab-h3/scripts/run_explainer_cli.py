@@ -76,11 +76,10 @@ def spoken_english_words(film):
 
 
 def resolve_tts(tts, film, azure_key, gpu):
-    """Pick the TTS engine. Explicit choices are honoured; `auto` never silently falls back to Kokoro for English."""
+    """Pick the TTS engine. Explicit choices are honoured; `auto` uses only the Drive-cached models
+    (Azure must be requested explicitly) and never silently falls back to Kokoro for English."""
     if tts != "auto":
         return tts
-    if azure_key:
-        return "azure"
     english = spoken_english_words(film)
     if not english:
         return "kokoro"
@@ -88,8 +87,7 @@ def resolve_tts(tts, film, azure_key, gpu):
         return "cosyvoice"
     raise RuntimeError(
         f"旁白含英文词（{', '.join(english[:8])}），Kokoro zm_yunxi 读不准英文，auto 不会静默退回它。"
-        "请改用 --tts cosyvoice（会起 GPU 会话，L4）或 --gpu L4，或接受英文读不准而显式写 --tts kokoro，"
-        "也可设置 Azure Speech 密钥。"
+        "请改用 --tts cosyvoice（会起 GPU 会话，L4）或 --gpu L4，或接受英文读不准而显式写 --tts kokoro。"
     )
 
 
@@ -101,7 +99,7 @@ def main():
     ap.add_argument("--no-high-mem", action="store_true", help="Use standard CPU instead of high-RAM CPU")
     ap.add_argument("--target-mb", type=float, default=5.0)
     ap.add_argument("--region", default="japanwest")
-    ap.add_argument("--tts", choices=("auto", "kokoro", "azure", "cosyvoice"), default="auto", help="TTS backend when voiceover is missing (default: auto -> Azure if key set; else Kokoro-82M for pure Chinese; CosyVoice2 (GPU) when the narration has English words; errors if no GPU)")
+    ap.add_argument("--tts", choices=("auto", "kokoro", "azure", "cosyvoice"), default="auto", help="TTS backend when voiceover is missing (default: auto -> Kokoro-82M for pure Chinese; CosyVoice2 (GPU) when the narration has English words; errors if no GPU)")
     ap.add_argument("--gpu", default=None, help="GPU accelerator for the session (e.g. L4). --tts cosyvoice defaults to L4")
     ap.add_argument("--tts-voice", default="zm_yunxi", help="Kokoro voice id when --tts uses kokoro (default: zm_yunxi)")
     ap.add_argument("--azure-key-env", default="AZURE_SPEECH_KEY", help="Local env var holding Azure Speech key if narration is missing")
@@ -124,7 +122,7 @@ def main():
         bundle = Path(tmp) / f"{name}.zip"
         film, bundle_sha = pack_project(project_dir, bundle)
         needs_tts = narration_missing(project_dir, film)
-        azure_key = os.environ.get(args.azure_key_env, "").strip() if (needs_tts and args.tts in ("auto", "azure")) else ""
+        azure_key = os.environ.get(args.azure_key_env, "").strip() if (needs_tts and args.tts == "azure") else ""
         if needs_tts and args.tts == "azure" and not azure_key:
             raise RuntimeError(
                 f"工程缺少旁白音频且 --tts=azure，但本地环境变量 {args.azure_key_env} 未设置。"
