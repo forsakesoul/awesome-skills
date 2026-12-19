@@ -170,6 +170,8 @@ def main():
             film["voiceover"] = {**film.get("voiceover", {}), **tts_cosyvoice.command_voiceover(
                 tts_cosyvoice.ensure_cosyvoice_python(), film.get("languages", ["zh"]))}
             film_path.write_text(json.dumps(film, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.environ.update({k: env[k] for k in ("KOKORO_MODEL_DIR", "COSYVOICE_MODEL_DIR") if k in env})
+            step(f"cosyvoice prewarm ({tts_cosyvoice.prewarm_cache(work)} clips)")
             run([BIN, "voiceover", ".", "--allow-code"], cwd=work, env=env)
         else:
             import tts_kokoro
