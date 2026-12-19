@@ -65,10 +65,16 @@ def ensure_cosyvoice_python(venv_dir: Path = DEFAULT_VENV) -> str:
 
 
 def ensure_model(model_dir: str | None = None) -> str:
-    """Weights: explicit dir, then the Drive cache if mounted, else a Hugging Face snapshot."""
+    """Weights: explicit dir (restored from the Drive cache ZIP), then the mounted Drive cache.
+
+    Never pulls from Hugging Face: the user keeps these weights in Drive and re-downloading wastes
+    time and units. Set COLAB_H3_ALLOW_HF=1 only for a machine with no Drive cache at all."""
     for cand in (model_dir, DRIVE_CACHE):
         if cand and (Path(cand) / "llm.pt").exists():
             return str(cand)
+    if os.environ.get("COLAB_H3_ALLOW_HF") != "1":
+        raise RuntimeError("CosyVoice2 weights not found in the Drive cache; restore TTS-Model-Cache/CosyVoice2-0.5B.zip "
+                           "(drive_cache.restore_tts) instead of downloading again")
     from huggingface_hub import snapshot_download
     return snapshot_download(repo_id=MODEL_REPO, local_dir=str(LOCAL_MODEL))
 
@@ -80,7 +86,7 @@ def ensure_reference() -> tuple[str, str]:
         REF_DIR.mkdir(parents=True, exist_ok=True)
         mp3 = REF_DIR / "ref.mp3"
         payload = REF_DIR / "payload.json"
-        payload.write_text(json.dumps({"voice": tts_kokoro.DEFAULT_VOICE, "speed": 1.0, "model_dir": None,
+        payload.write_text(json.dumps({"voice": tts_kokoro.DEFAULT_VOICE, "speed": 1.0, "model_dir": os.environ.get("KOKORO_MODEL_DIR"),
                                        "clips": [{"shot_id": "ref", "text": REF_TEXT, "out_mp3": str(mp3)}]},
                                       ensure_ascii=False), encoding="utf-8")
         subprocess.run([tts_kokoro.ensure_kokoro_python(), str(Path(tts_kokoro.__file__)), "--worker", str(payload)],

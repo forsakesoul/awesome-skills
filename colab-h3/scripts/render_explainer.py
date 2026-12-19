@@ -125,6 +125,8 @@ def main():
     ap.add_argument("--tts", choices=("auto", "kokoro", "azure", "cosyvoice"), default="auto")
     ap.add_argument("--tts-voice", default="zm_yunxi")
     ap.add_argument("--kokoro-model-dir", default=None)
+    ap.add_argument("--drive-token-file", default=None)
+    ap.add_argument("--drive-root", default=None)
     a = ap.parse_args()
     source, out = Path(a.project), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -142,6 +144,18 @@ def main():
             az_key = read_azure_key(a.azure_key_file, required=use_azure)
         elif a.azure_key_file:
             Path(a.azure_key_file).unlink(missing_ok=True)
+        if not az_key and a.drive_token_file and a.drive_root:
+            # Local models come from the user's Drive cache, not a fresh Hugging Face pull.
+            import drive_cache
+            api = drive_cache.open_drive_from_token(token_file=a.drive_token_file)
+            step("restore Kokoro-82M from Drive")
+            a.kokoro_model_dir = drive_cache.restore_tts(api, a.drive_root, "Kokoro-82M")
+            env["KOKORO_MODEL_DIR"] = a.kokoro_model_dir
+            if a.tts == "cosyvoice":
+                step("restore CosyVoice2-0.5B from Drive")
+                env["COSYVOICE_MODEL_DIR"] = drive_cache.restore_tts(api, a.drive_root, "CosyVoice2-0.5B")
+        elif a.drive_token_file:
+            Path(a.drive_token_file).unlink(missing_ok=True)
         if az_key:
             env["AZURE_SPEECH_KEY"] = az_key
             step("voiceover (azure)")

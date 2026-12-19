@@ -166,15 +166,21 @@ class TestExplainerCliTtsFallback(unittest.TestCase):
             fake_cli.ensure_session.return_value = True
             with mock.patch.dict("os.environ", {}, clear=True), \
                  mock.patch.object(run_explainer_cli, "ColabCLI", return_value=fake_cli), \
+                 mock.patch.object(run_explainer_cli, "mint_drive_access_token", return_value="tok"), \
+                 mock.patch.object(run_explainer_cli, "drive_cache_id_from_config", return_value="root-id"), \
                  mock.patch.object(sys, "argv", ["run_explainer_cli.py", str(proj), "--out", str(out_dir)]):
                 run_explainer_cli.main()
 
             uploaded_scripts = [Path(c.args[2]).name for c in fake_cli.upload.call_args_list]
             self.assertIn("tts_kokoro.py", uploaded_scripts)
-            fake_cli.upload_secret.assert_not_called()
+            # Local TTS restores its model from the Drive cache: one token for that, no Azure key.
+            self.assertIn("drive_cache.py", uploaded_scripts)
+            fake_cli.upload_secret.assert_called_once()
+            self.assertIn(".colab-h3-models-", fake_cli.upload_secret.call_args.args[2])
             exec_code = fake_cli.run_detached.call_args.args[1]
             self.assertIn('"--tts", \'kokoro\'', exec_code)
             self.assertIn('"--tts-voice", \'zm_yunxi\'', exec_code)
+            self.assertIn('"--drive-root", \'root-id\'', exec_code)
 
     def _film(self, say):
         return {"languages": ["zh"], "shots": [{"id": "s1", "narration": {"zh": {"say": say, "text": "字幕"}}}]}

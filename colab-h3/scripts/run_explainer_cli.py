@@ -152,8 +152,11 @@ def main():
             )
             cli.upload(args.session, bundle, f"{remote_root}/project.zip")
             scripts_to_upload = ["render_explainer.py", "tts_kokoro.py", "tts_cosyvoice.py", "finish_video.py", "storyboard.py"]
+            restore_models = tts != "azure"
+            if args.archive_drive or restore_models:
+                scripts_to_upload.append("drive_cache.py")
             if args.archive_drive:
-                scripts_to_upload.extend(["drive_cache.py", "archive_drive.py"])
+                scripts_to_upload.append("archive_drive.py")
             for script_name in scripts_to_upload:
                 cli.upload(args.session, HERE / script_name, f"{remote_root}/scripts/{script_name}")
 
@@ -168,6 +171,12 @@ def main():
                 cache_id = drive_cache_id_from_config()
                 remote_drive_token = f"/content/.colab-h3-drive-{run_id}"
                 cli.upload_secret(args.session, mint_drive_access_token(), remote_drive_token)
+
+            remote_model_token = None
+            if restore_models:
+                cache_id = cache_id or drive_cache_id_from_config()
+                remote_model_token = f"/content/.colab-h3-models-{run_id}"
+                cli.upload_secret(args.session, mint_drive_access_token(), remote_model_token)
 
             render_code = f"""
 import hashlib, subprocess, sys, zipfile
@@ -192,6 +201,8 @@ cmd = [
 ]
 if {remote_az_key!r}:
     cmd.extend(["--azure-key-file", {remote_az_key!r}])
+if {remote_model_token!r}:
+    cmd.extend(["--drive-token-file", {remote_model_token!r}, "--drive-root", {cache_id!r}])
 subprocess.run(cmd, check=True)
 
 video = out / f"{name}.mp4"
