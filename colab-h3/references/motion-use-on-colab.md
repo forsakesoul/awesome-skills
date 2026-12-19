@@ -14,7 +14,9 @@
 | 中文男声、混读参考音 | Kokoro-82M.zip | 363331899 | f3316cd47ed267df2be57c6ac72e9df1 |
 | 含英文专名的旁白 | CosyVoice2-0.5B.zip | 4856507374 | 1e7436953cdb11b5d1ecfce8dcde88cb |
 
-**CLI 恢复步骤**　现有一键脚本不会自动解开这些 ZIP。在同一会话的配音步骤之前，按主文档的短期令牌流程上传 `drive_cache.py` 与一次性令牌文件。在 Colab 端执行以下函数。参数 `root` 来自本机 `drive_cache_id_from_config()`，`api` 由 `drive_cache.open_drive_from_token(token_file=...)` 建立。只需纯中文时只恢复 Kokoro。
+**自动恢复（默认）**　`run_explainer_cli.py` 只要用本地模型配音（非 Azure），就额外上传一次性 Drive 令牌，由 `render_explainer.py` 调用 `drive_cache.restore_tts` 按下表恢复并校验，再把 `KOKORO_MODEL_DIR`/`COSYVOICE_MODEL_DIR` 交给配音桥；Drive 里找不到或校验不符时直接报错，不回退到 Hugging Face。
+
+**手动恢复（网页或排障）**　下面的函数与自动流程同源。在同一会话的配音步骤之前，按主文档的短期令牌流程上传 `drive_cache.py` 与一次性令牌文件。在 Colab 端执行以下函数。参数 `root` 来自本机 `drive_cache_id_from_config()`，`api` 由 `drive_cache.open_drive_from_token(token_file=...)` 建立。只需纯中文时只恢复 Kokoro。
 
 ```python
 from pathlib import Path

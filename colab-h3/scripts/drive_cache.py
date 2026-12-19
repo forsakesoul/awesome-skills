@@ -428,3 +428,48 @@ class DriveModelCache:
         finally:
             staged.unlink(missing_ok=True)
         print(f"SHA-256 verified · {model['path']} ({model['bytes'] / 1e9:.2f} GB)", flush=True)
+
+
+# Model ZIPs kept in <cache root>/TTS-Model-Cache (see references/motion-use-on-colab.md).
+TTS_ARCHIVES = {
+    "Kokoro-82M": ("f3316cd47ed267df2be57c6ac72e9df1", ["kokoro-v1_0.pth", "config.json", "voices/zm_yunxi.pt"]),
+    "CosyVoice2-0.5B": ("1e7436953cdb11b5d1ecfce8dcde88cb", ["llm.pt", "flow.pt", "hift.pt"]),
+}
+
+
+def restore_tts(api, root, name, base=Path("/content/tts-models")):
+    """Restore one TTS model ZIP from the Drive cache; never falls back to Hugging Face."""
+    from zipfile import ZipFile
+    from googleapiclient.http import MediaIoBaseDownload
+
+    digest, required = TTS_ARCHIVES[name]
+    target = Path(base) / name
+    mark = target / ".verified-md5"
+
+    def ready():
+        return all((target / f).is_file() and (target / f).stat().st_size for f in required)
+
+    if mark.exists() and mark.read_text() == digest and ready():
+        return str(target)
+    folder = drive_folder(api, root, "TTS-Model-Cache", False)
+    if not folder:
+        raise FileNotFoundError("TTS-Model-Cache not visible in the Drive cache root; check account and drive.file scope")
+    archive = Path("/content") / (name + ".zip")
+    item = drive_find(api, folder, archive.name)
+    if not item or item.get("md5Checksum") != digest:
+        raise ValueError(f"{archive.name} missing or a different version in the Drive cache")
+    if not archive.exists() or file_md5(archive) != digest:
+        with archive.open("wb") as out:
+            req = MediaIoBaseDownload(out, api.get_media(fileId=item["id"]), chunksize=CHUNK)
+            done = False
+            while not done:
+                _, done = req.next_chunk(num_retries=4)
+    if file_md5(archive) != digest:
+        raise ValueError(f"{archive.name} checksum mismatch")
+    with ZipFile(archive) as z:
+        z.extractall(target)
+    if not ready():
+        raise ValueError(f"{name}: missing model files after extraction")
+    mark.write_text(digest)
+    archive.unlink()
+    return str(target)

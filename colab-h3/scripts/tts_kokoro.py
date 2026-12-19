@@ -144,7 +144,7 @@ def collect_missing_clips(project_dir: Path) -> list[dict]:
 
 def _can_import_kokoro(python_bin: str) -> bool:
     res = subprocess.run(
-        [python_bin, "-c", "import kokoro, soundfile"],
+        [python_bin, "-c", "import kokoro, soundfile, misaki.en"],
         capture_output=True,
         text=True,
     )
@@ -190,7 +190,8 @@ def ensure_kokoro_python(venv_dir: Path = DEFAULT_VENV) -> str:
         else:
             subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
 
-    pkgs = ["kokoro>=0.9.4", "misaki[zh,en]", "soundfile", "numpy", "huggingface_hub"]
+    # torch 2.16 dropped torch.jit.script, which spacy-curated-transformers (misaki[en]) still calls at import.
+    pkgs = ["kokoro>=0.9.4", "misaki[zh,en]", "soundfile", "numpy", "huggingface_hub", "torch<2.16"]
     if shutil.which("uv"):
         subprocess.run(["uv", "pip", "install", "--python", str(venv_py), *pkgs], check=True)
     else:
@@ -245,6 +246,10 @@ def _synthesize(cfg: dict) -> None:
     if not model_dir or not (Path(model_dir) / "kokoro-v1_0.pth").exists():
         if (DEFAULT_DRIVE_CACHE / "kokoro-v1_0.pth").exists():
             model_dir = str(DEFAULT_DRIVE_CACHE)
+        elif os.environ.get("COLAB_H3_ALLOW_HF") != "1":
+            # The user keeps Kokoro in Drive; a silent Hugging Face pull is the failure mode to avoid.
+            raise RuntimeError("Kokoro-82M not found in the Drive cache; restore TTS-Model-Cache/Kokoro-82M.zip "
+                               "(drive_cache.restore_tts) instead of downloading again")
         else:
             cache_dir = Path("/content/.kokoro-82m-cache")
             cache_dir.mkdir(parents=True, exist_ok=True)
@@ -264,7 +269,12 @@ def _synthesize(cfg: dict) -> None:
 
     ipa: dict = {}  # per-clip IPA entries of voiceover.lexicon, swapped in before each clip
     en_callable = make_en_callable(lambda text: next(en_g2p(text)).phonemes, ipa)
-    pipeline = KPipeline(lang_code="z", model=kmodel, device="cpu", en_callable=en_callable)
+    # Kokoro voice ids start with their language (a/b = English, z = Chinese); English voices
+    # need the English pipeline, the Chinese one only routes embedded English words to en_callable.
+    if voice[:1] in ("a", "b"):
+        pipeline = KPipeline(lang_code=voice[0], model=kmodel, device="cpu")
+    else:
+        pipeline = KPipeline(lang_code="z", model=kmodel, device="cpu", en_callable=en_callable)
 
     for item in cfg["clips"]:
         ipa.clear()
