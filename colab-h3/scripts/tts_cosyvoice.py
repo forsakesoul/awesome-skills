@@ -151,30 +151,38 @@ def synthesize_project_voiceover(project_dir: Path, speed: float = 1.0, model_di
     return len(missing)
 
 
+def prewarm_cache(project_dir: Path, first_text: str | None = None, rate: str = "+0%") -> int:
+    """Batch-synthesize every film.json clip into CLIP_CACHE with one model load.
+
+    Run it before `motion-use voiceover`: a cold first bridge call (venv, weights, model load, every
+    clip) outlasts motion-use's per-clip command timeout and fails with ETIMEDOUT."""
+    try:
+        film = json.loads((Path(project_dir) / "film.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        film = {}
+    lexicon = film.get("voiceover", {}).get("lexicon") or {}
+    texts = [first_text] if first_text else []
+    for shot in film.get("shots", []):
+        for lang in film.get("languages", ["zh"]):
+            texts.append(tts_kokoro.narration_parts(shot.get("narration") or "", lang)[0])
+    todo, seen = [], set()
+    for say in texts:
+        k = clip_key(say, lexicon)
+        if say and k not in seen and not (CLIP_CACHE / f"{k}.mp3").exists():
+            seen.add(k)
+            todo.append({"shot_id": k, "text": say, "lexicon": lexicon, "out_mp3": str(CLIP_CACHE / f"{k}.mp3")})
+    rate = str(rate or "+0%").strip().rstrip("%")
+    synthesize_clips(todo, speed=1.0 + float(rate) / 100, model_dir=os.environ.get("COSYVOICE_MODEL_DIR"))
+    return len(todo)
+
+
 def _bridge_main() -> None:
-    """motion-use `engine: "command"` bridge. First call batch-synthesizes every film.json clip (one model load)
-    into CLIP_CACHE; later calls only copy."""
+    """motion-use `engine: "command"` bridge: copies the clip from CLIP_CACHE, synthesizing the batch if missing."""
     req = json.loads(sys.stdin.read())
-    lexicon = tts_kokoro._project_lexicon()
-    key = clip_key(req["text"], lexicon)
+    key = clip_key(req["text"], tts_kokoro._project_lexicon())
     cached = CLIP_CACHE / f"{key}.mp3"
     if not cached.exists():
-        todo, seen = [], set()
-        try:
-            film = json.loads(Path("film.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            film = {}
-        texts = [req["text"]]
-        for shot in film.get("shots", []):
-            for lang in film.get("languages", ["zh"]):
-                texts.append(tts_kokoro.narration_parts(shot.get("narration") or "", lang)[0])
-        for say in texts:
-            k = clip_key(say, lexicon)
-            if say and k not in seen and not (CLIP_CACHE / f"{k}.mp3").exists():
-                seen.add(k)
-                todo.append({"shot_id": k, "text": say, "lexicon": lexicon, "out_mp3": str(CLIP_CACHE / f"{k}.mp3")})
-        rate = str(req.get("rate") or "+0%").strip().rstrip("%")
-        synthesize_clips(todo, speed=1.0 + float(rate) / 100, model_dir=os.environ.get("COSYVOICE_MODEL_DIR"))
+        prewarm_cache(Path("."), req["text"], req.get("rate") or "+0%")
     Path(req["output"]).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(cached, req["output"])
 
