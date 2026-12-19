@@ -185,8 +185,9 @@ class TestExplainerCliTtsFallback(unittest.TestCase):
     def _film(self, say):
         return {"languages": ["zh"], "shots": [{"id": "s1", "narration": {"zh": {"say": say, "text": "字幕"}}}]}
 
-    def test_auto_prefers_azure_when_key_is_set(self):
-        self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film("Owner 发出请求"), "key", None), "azure")
+    def test_auto_ignores_azure_key_and_uses_drive_models(self):
+        self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film("Owner 发出请求"), "key", "L4"), "cosyvoice")
+        self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film("纯中文旁白"), "key", None), "kokoro")
 
     def test_auto_with_english_and_gpu_uses_cosyvoice(self):
         self.assertEqual(run_explainer_cli.resolve_tts("auto", self._film("Owner 发出请求"), "", "L4"), "cosyvoice")

@@ -1,6 +1,6 @@
 ---
 name: colab-h3
-description: 用 google-colab-cli 或 Colab 网页 GPU 和 Drive 中的 MiniMax H3 权重，把参考图生成短视频与配套封面；也用于在 Colab 渲染 motion-use 配音讲解片（Azure 语音密钥缺失或失效时用 Drive 缓存的免费本地语音模型 Kokoro-82M zm_yunxi 合成旁白），并完成响度处理、按目标体积压缩和 Drive 版本归档。适用于准备、执行、重连、验收或暂停这些工作流。
+description: 用 google-colab-cli 或 Colab 网页 GPU 和 Drive 中的 MiniMax H3 权重，把参考图生成短视频与配套封面；也用于在 Colab 渲染 motion-use 配音讲解片（默认用 Drive 缓存的语音模型配音：纯中文 Kokoro-82M zm_yunxi，含英文 CosyVoice2-0.5B），并完成响度处理、按目标体积压缩和 Drive 版本归档。适用于准备、执行、重连、验收或暂停这些工作流。
 ---
 
 # Colab H3 图生视频与云端讲解片
@@ -44,9 +44,9 @@ Drive 凭据来自自建的 Google OAuth 客户端（只申请 `drive.file`）�
    ```
    - 默认申请 `--high-mem` CPU，在云端安装依赖、渲染、响度处理、两遍压制到目标体积并直接通过 Drive API 校验归档，下载成片后自动 `colab stop`。
    - 渲染在运行时后台进程中执行，本机每 30 秒用短 `colab exec` 读退出码与日志末行；本机断网只计轮询失败（连续 10 次才报错），不中断远端渲染。上传与成片下载失败各重试 3 次。
-   - 缺少 `voiceover/` 音频时默认 `--tts auto`：已配置 `AZURE_SPEECH_KEY` 时走 Azure Speech，未配置时自动降级为免费本地模型 **Kokoro-82M**（`--tts-voice zm_yunxi`，复用 Drive `/content/drive/MyDrive/TTS-Model-Cache/Kokoro-82M` 或自动拉取，无需 API Key 与 GPU），也可用 `--tts kokoro` 强制指定。
+   - 缺少 `voiceover/` 音频时默认 `--tts auto`，**只用 Drive `TTS-Model-Cache/` 里的模型**：纯中文旁白用 **Kokoro-82M**（`--tts-voice zm_yunxi`，CPU，免费），旁白含英文词用 **CosyVoice2-0.5B**（需 `--gpu L4`）。auto 不选 Azure；Azure 只在用户明确要求、且确认密钥有效时用 `--tts azure`。
    - 朗读稿与字幕分离：narration 可写 `{"zh": {"say": "那卡玛 init", "text": "nakama init"}}`（纯字符串写法不变），Kokoro 念 `say`，字幕与分镜板用 `text`；`film.json` 的 `voiceover.lexicon`（如 `{"Herdr": "赫德里"}`）只替换朗读文本，不进字幕；值写成 `/…/` 即按 misaki 音标（IPA）直接指定读音（如 `"Herdr": "/hˈɜɹdəɹ/"`，支持多词短语，不分大小写）。中英混读已接入官方 `en_callable`（英文片段走英文 G2P，需 espeak-ng，`ensure_kokoro_python` 会装）。
-   - 配音引擎取舍（`--tts auto` 无 Azure 密钥时按旁白 `say`（没有就用 `text`）选）：**Azure** 中英混读自然，需密钥；**CosyVoice2-0.5B**（`--tts cosyvoice`，Apache-2.0，Colab GPU L4，实测热会话合成 7 段约 72 秒，整轮冷启动含装依赖与拉 4.8 GB 权重约 5–6 分钟，约 0.8 计算单元）支持中英混读；**Kokoro zm_yunxi** 只适合纯中文，英文读不准且读音表救不回来（Nakama/Orca 片实测）。旁白含英文词且无 GPU 时 auto 会**报错而不是静默退回 Kokoro**，请改 `--tts cosyvoice` / `--gpu L4`，或显式 `--tts kokoro` 接受英文读不准；纯中文仍走 Kokoro。CosyVoice 参考音是脚本自行用 Kokoro zm_yunxi 合成的纯中文句（许可清楚），不得用 Azure 等服务条款不明的合成音做参考；模型权重只用用户 Drive 里已下载的缓存：`run_explainer_cli.py` 在配音前自动从 `TTS-Model-Cache/` 恢复 Kokoro（CosyVoice 时再恢复 CosyVoice2）并按 MD5 校验，拿不到就报错，**不得改从 Hugging Face 重新拉取**（仅无任何 Drive 缓存的机器可显式设 `COLAB_H3_ALLOW_HF=1`）；目录与校验值见 [Drive 权重恢复步骤](references/motion-use-on-colab.md#配音前先查-drive-权重)。英文旁白用 Kokoro 英语声（如 `--tts-voice am_michael`，按声音首字母走英文管线）；Kokoro 环境固定 `torch<2.16`（2.16 移除了 `torch.jit.script`，misaki 英文分词依赖在导入时会崩）。
+   - 配音引擎取舍（`--tts auto` 按旁白 `say`（没有就用 `text`）选）：**Azure** 需要有效密钥，默认不用；**CosyVoice2-0.5B**（`--tts cosyvoice`，Apache-2.0，Colab GPU L4，实测热会话合成 7 段约 72 秒，整轮冷启动含装依赖与拉 4.8 GB 权重约 5–6 分钟，约 0.8 计算单元）支持中英混读；**Kokoro zm_yunxi** 只适合纯中文，英文读不准且读音表救不回来（Nakama/Orca 片实测）。旁白含英文词且无 GPU 时 auto 会**报错而不是静默退回 Kokoro**，请改 `--tts cosyvoice` / `--gpu L4`，或显式 `--tts kokoro` 接受英文读不准；纯中文仍走 Kokoro。CosyVoice 参考音是脚本自行用 Kokoro zm_yunxi 合成的纯中文句（许可清楚），不得用 Azure 等服务条款不明的合成音做参考；模型权重只用用户 Drive 里已下载的缓存：`run_explainer_cli.py` 在配音前自动从 `TTS-Model-Cache/` 恢复 Kokoro（CosyVoice 时再恢复 CosyVoice2）并按 MD5 校验，拿不到就报错，**不得改从 Hugging Face 重新拉取**（仅无任何 Drive 缓存的机器可显式设 `COLAB_H3_ALLOW_HF=1`）；目录与校验值见 [Drive 权重恢复步骤](references/motion-use-on-colab.md#配音前先查-drive-权重)。英文旁白用 Kokoro 英语声（如 `--tts-voice am_michael`，按声音首字母走英文管线）；Kokoro 环境固定 `torch<2.16`（2.16 移除了 `torch.jit.script`，misaki 英文分词依赖在导入时会崩）。
 
 ### 网页笔记本兜底（未用 `colab` CLI 时）
 
