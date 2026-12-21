@@ -261,7 +261,8 @@ def empty_composer(kind, screen):
                 below = [r for r in plain[i+1:] if r.strip()]
                 if len(below) > 1 or any(r.lstrip().startswith('└ ') for r in below):
                     return False
-                return plain[i-1] == '>' or AGY_PLACEHOLDER.fullmatch(rows[i-1]) is not None
+                # agy 1.6 leaves trailing spaces on an empty prompt row (launch banner, after deleting a draft) and never draws blank drafts.
+                return plain[i-1].rstrip(' ') == '>' or AGY_PLACEHOLDER.fullmatch(rows[i-1]) is not None
             return (rows[i-1] in ('❯\xa0', '❯\xa0\x1b[0m\x1b[7m \x1b[0m')
                     and all(not r.strip() or r.startswith('  ') for r in plain[i+1:]))
     return False

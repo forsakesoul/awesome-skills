@@ -30,11 +30,12 @@
     "empty_narrow": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m \u001b[0m\u001b[38;2;95;99;104mAuto mode: edits & safe commands auto-approved (shi...\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
     "typed_placeholder": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
     "draft": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m local-draft-53\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
-    "spaces": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m \r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
+    "empty_trailing_space": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m \r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
     "queued": "\u001b[0m\u001b[38;2;95;99;104m▸ queued message (alt+m to send immediately)\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
     "bg_tray": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n  \u001b[0m\u001b[38;2;227;116;0m●\u001b[0m [07:59:16] sleep 10 running\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
     "modal": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n└ Context Usage\r\n  esc Close",
     "empty_placeholder_v1530": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m> \u001b[0m\u001b[38;2;95;99;104mAuto mode: edits & safe commands auto-approved (shift...\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
-    "typed_v1530": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m> \u001b[0m local-draft-53\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m"
+    "typed_v1530": "\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m> \u001b[0m local-draft-53\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m",
+    "empty_banner": "\u001b[0m\u001b[38;2;227;116;0m┃\u001b[0m \u001b[0m\u001b[1mIntroducing Gemini Helium\u001b[0m\r\n\u001b[0m\u001b[38;2;227;116;0m┃\u001b[0m \u001b[0m\u001b[38;2;95;99;104mesc to dismiss\u001b[0m\r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;66;133;244m>\u001b[0m \r\n\u001b[0m\u001b[38;2;218;220;224m─────\u001b[0m\r\n\u001b[0m\u001b[38;2;197;134;192m🤖 Neon·Medium\u001b[0m"
   }
 }
