@@ -243,6 +243,33 @@ class AutoCompact(unittest.TestCase):
         p = self.root / 'calls.jsonl'
         return [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []
 
+    def lock(self):
+        return Path(json.loads((self.directory / 'request.json').read_text())['lock'])
+
+    def assert_lock_kept(self):
+        state = self.wait('blocked')
+        self.assertIs(state['lock_released'], False)
+        self.assertTrue(self.lock().is_dir())
+        return state
+
+    def assert_released_and_restartable(self):
+        until = time.monotonic() + 10
+        while not (state := self.wait('blocked')).get('lock_released') and time.monotonic() < until:
+            time.sleep(0.05)
+        self.assertIs(state.get('lock_released'), True)
+        self.assertFalse(self.lock().exists())
+        self.assertEqual(self.calls(), [], 'released only when nothing was ever submitted')
+        released = self.directory.name
+        self.configure(self.kind)
+        self.start(timeout=20)
+        repeat = self.command('start', '--capsule', str(self.capsule), '--transcript', str(self.native))
+        self.assertIn(self.directory.name, repeat.stderr)
+        self.assertNotIn(released, repeat.stderr)
+        self.ready()
+        self.wait('restore_sent', limit=20)
+        self.assertEqual(len(self.calls()), 2)
+        return state
+
     def test_input_lock_contract_matches_nakama_golden_digests(self):
         # Same fixed inputs and expected values as Nakama's compactgate_test.go; change both repos together.
         sys.path.insert(0, str(SCRIPT.parent))
@@ -337,8 +364,7 @@ class AutoCompact(unittest.TestCase):
         self.write_config()
         self.start(timeout=1.5)
         self.ready()
-        self.wait('blocked')
-        self.assertEqual(self.calls(), [])
+        self.assert_released_and_restartable()
 
     def test_rex_caller_mismatch_fails_before_control(self):
         env = {**self.rex_env(), 'REX_BLOCK': 'block:other'}
@@ -378,6 +404,7 @@ class AutoCompact(unittest.TestCase):
         state = self.wait('blocked')
         self.assertEqual(state['stopped_at'], 'waiting_compaction')
         self.assertEqual(len(self.calls()), 1)
+        self.assert_lock_kept()
 
     def test_readiness_timeout_records_the_unmet_condition(self):
         self.start(timeout=2)
@@ -388,7 +415,7 @@ class AutoCompact(unittest.TestCase):
         self.assertEqual(state['stopped_at'], 'waiting_ready')
         self.assertEqual(state['observation'], {'agent_status': 'idle', 'interactive_ready': False,
                                                'ready_marker_seen': True})
-        self.assertEqual(self.calls(), [])
+        self.assert_released_and_restartable()
 
     def test_real_claude_get_shape_without_optional_ready_field(self):
         self.configure('claude')
@@ -436,12 +463,7 @@ class AutoCompact(unittest.TestCase):
                 else:
                     self.config['agent']['agent_status'] = 'blocked'
                     self.write_config()
-                self.wait('blocked')
-                self.assertEqual(self.calls(), [])
-                # Retained lock deliberately forbids a new request for the same identity.
-                locks = list((self.root / 'state/long-task/compactions/locks').iterdir())
-                for lock in locks:
-                    lock.rmdir()  # Test-fixture cleanup only; production never clears uncertain locks.
+                self.assert_released_and_restartable()
 
     def test_uncertain_delivery_is_not_retried(self):
         for mode, expected in [('compact_error', 1), ('restore_error', 2), ('cancel_after_compact', 1)]:
@@ -452,13 +474,12 @@ class AutoCompact(unittest.TestCase):
                 (self.root / 'calls.jsonl').unlink(missing_ok=True)
                 self.start()
                 self.ready()
-                self.wait('blocked')
+                self.assert_lock_kept()
                 self.assertEqual(len(self.calls()), expected)
                 repeat = self.command('run', '--request', str(self.directory))
                 self.assertNotEqual(repeat.returncode, 0)
                 self.assertEqual(len(self.calls()), expected)
-                for lock in (self.root / 'state/long-task/compactions/locks').iterdir():
-                    lock.rmdir()
+                self.lock().rmdir()  # Test-fixture cleanup only; production never clears uncertain locks.
 
     def test_native_composer_snapshots(self):
         sys.path.insert(0, str(SCRIPT.parent))
@@ -514,7 +535,7 @@ class AutoCompact(unittest.TestCase):
         self.wait('restore_sent')
         self.assertEqual(len(self.calls()), 2)
 
-    def assert_draft_blocks(self, stage, expected):
+    def start_with_draft(self, stage):
         self.configure('claude')
         self.config['screen_' + stage] = '────────\n❯ 会议草稿\n第二行\n────────'
         self.write_config()
@@ -523,16 +544,43 @@ class AutoCompact(unittest.TestCase):
         state = self.wait('blocked')
         self.assertIn('input', state['error'])
         self.assertNotIn('会议', json.dumps(state, ensure_ascii=False))
-        self.assertEqual(len(self.calls()), expected)
+        return state
+
+    def test_draft_before_compact(self):
+        self.assertEqual(self.start_with_draft('compact')['stopped_at'], 'compact_sending')
+        self.assert_released_and_restartable()
+
+    def test_draft_before_restore(self):
+        self.start_with_draft('restore')
+        self.assertEqual(len(self.calls()), 1)
+        self.assert_lock_kept()
         repeat = self.command('start', '--capsule', str(self.capsule), '--transcript', str(self.native))
         self.assertIn(self.directory.name, repeat.stderr)
         self.assertIn('blocked', repeat.stderr)
 
-    def test_draft_before_compact(self):
-        self.assert_draft_blocks('compact', 0)
+    def test_reused_compaction_releases_lock_when_restore_was_never_submitted(self):
+        self.config['screen_compact'] = '\x1b[1m›\x1b[0m draft'
+        self.write_config()
+        self.start(timeout=3)
+        self.append({'type': 'compacted', 'timestamp': datetime.now(timezone.utc).isoformat(), 'payload': {'message': 'automatic'}})
+        self.ready()
+        self.assertEqual(self.wait('blocked')['stopped_at'], 'restore_sending')
+        self.assert_released_and_restartable()
 
-    def test_draft_before_restore(self):
-        self.assert_draft_blocks('restore', 1)
+    def test_lock_kept_when_blocked_state_cannot_be_written(self):
+        self.start()
+        until = time.monotonic() + 10
+        while 'observation' not in json.loads((self.directory / 'state.json').read_text()):
+            self.assertLess(time.monotonic(), until)
+            time.sleep(0.05)
+        (self.directory / 'state.tmp').touch()  # every later state write fails
+        self.append(self.message('user', 'cancel this task'))
+        log = self.directory / 'controller.log'
+        while 'FileExistsError' not in log.read_text():
+            self.assertLess(time.monotonic(), until)
+            time.sleep(0.05)
+        self.assertEqual(self.calls(), [])
+        self.assertTrue(self.lock().is_dir())
 
     def test_duplicate_controller_and_request_are_rejected(self):
         self.start()
@@ -573,8 +621,11 @@ class AutoCompact(unittest.TestCase):
                 state = self.wait('blocked')
                 self.assertEqual(state['stopped_at'], phase)
                 self.assertEqual(len(self.calls()), count)
-                for lock in (self.root / 'state/long-task/compactions/locks').iterdir():
-                    lock.rmdir()
+                if count:
+                    self.assert_lock_kept()
+                    self.lock().rmdir()
+                else:
+                    self.assert_released_and_restartable()
 
 
 if __name__ == '__main__':
