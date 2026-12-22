@@ -491,7 +491,7 @@ def start(args):
                 try:
                     if json.loads(record.read_text())['lock'] == str(lock):
                         state = json.loads(record.with_name('state.json').read_text())
-                        if state['phase'] != 'restore_sent':
+                        if state['phase'] != 'restore_sent' and not state.get('lock_released'):
                             candidates.append(f"{record.with_name('state.json')} ({state['phase']}, {state.get('error', 'pending')})")
                 except (OSError, ValueError, KeyError):
                     continue
@@ -543,6 +543,7 @@ def run(args):
     kind = request['identity']['agent']
     marker = request['ready_marker']
     previous_compactions = set(request['previous_compactions'])
+    attempted = False
 
     def update(phase, **fields):
         state.update(phase=phase, **fields)
@@ -578,6 +579,7 @@ def run(args):
         return [event for record in records if (event := compaction(record, kind)) and event not in previous_compactions]
 
     def submit(prompt):
+        nonlocal attempted
         pane = request['identity']['pane_id']
         timeout_error = 'input box occupied or unrecognized; finish editing and reconcile before retrying'
         while True:
@@ -594,6 +596,7 @@ def run(args):
             time.sleep(min(0.5, remaining))
         # shortcut: Herdr 0.9.5 and Rex read and submit separately; use atomic submission when available.
         require(time.monotonic() - started < request['timeout'], 'deadline exceeded before submission')
+        attempted = True  # a failed or timed-out submission may still have reached the session
         prompt_pane(pane, prompt)
 
     try:
@@ -630,8 +633,12 @@ def run(args):
         update('restore_sent')  # Delivery is not proof the model has consumed the capsule.
         Path(request['lock']).rmdir()
     except Exception as error:
-        update('blocked', stopped_at=state['phase'], error=str(error))
-        # Keep the lock and capsule: a failed command may already have been delivered.
+        update('blocked', stopped_at=state['phase'], error=str(error), lock_released=False)
+        # Once anything may have reached the session, the lock stays until someone reconciles it.
+        if not attempted:
+            with contextlib.suppress(OSError):  # keep the original error
+                Path(request['lock']).rmdir()
+                update('blocked', lock_released=True)
         raise
 
 
