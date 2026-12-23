@@ -32,6 +32,7 @@ An agent skill is a packaged capability that a compatible AI coding agent can in
 | [`diagnose-regression`](./diagnose-regression) | 对比正常与异常样本，定位功能、性能或资源用量回归，说明证据能支持的结论。 |
 | [`project-commit`](./project-commit) | 扫描 `projects.json` 中配置的多个仓库，生成提交计划，确认后按已审阅的路径批量提交，可选推送。提交信息默认按本地规则生成；只有用户授权并显式加 `--external-model` 时才调用外部模型。支持 `--dry-run`、`--project`、`--message`。 |
 | [`sync-as-built-docs`](./sync-as-built-docs) | 审计已经合并、测试或发布的实现，并同步过时或缺失的 README、架构、API 契约、部署、运维及验证文档。 |
+| [`readme-landing`](./readme-landing) | 把过长的 README 改成 GitHub 首页：居中头部、演示视频、左文右图特性表、安装与上手，操作说明和命令细则拆到指南与参考文档，并核对内容、链接和页面显示。附中文模板。 |
 
 ### Productivity
 
