@@ -468,7 +468,6 @@ def start(args):
     pane = caller_pane()
     current, identity = agent(pane)
     require(identity['pane_id'] == pane, 'caller pane identity changed')
-    require(Path(current.get('cwd', '')).resolve() == Path.cwd().resolve(), 'agent cwd does not match caller cwd')
     raw = Path(args.capsule).read_text(encoding='utf-8')
     require(len(raw.encode()) <= 65536, 'checkpoint exceeds 64 KiB')
     capsule = json.loads(raw)
@@ -504,7 +503,10 @@ def start(args):
     try:
         save(directory / 'capsule.json', capsule)
         tail_records = tail(Path(native))
-        request = {'id': request_id, 'identity': identity, 'cwd': str(Path.cwd().resolve()),
+        # The host may keep reporting its own directory after the session moves (e.g. into a git worktree):
+        # 'cwd' detects a host change during compaction, 'work_cwd' is the repository being worked on.
+        request = {'id': request_id, 'identity': identity, 'cwd': str(Path(current['cwd']).resolve()),
+                   'work_cwd': str(Path.cwd().resolve()),
                    'transcript': native, 'capsule_sha256': digest(raw),
                    'created_at': time.time(), 'timeout': args.timeout,
                    'ready_marker': 'LONG_TASK_READY:' + request_id, 'lock': str(lock),
