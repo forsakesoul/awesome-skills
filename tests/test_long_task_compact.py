@@ -481,6 +481,65 @@ class AutoCompact(unittest.TestCase):
                 self.assertEqual(len(self.calls()), expected)
                 self.lock().rmdir()  # Test-fixture cleanup only; production never clears uncertain locks.
 
+    def host_elsewhere(self):
+        """The host reports another directory than the caller's repository."""
+        repo_env = {**self.env, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+        for args in [['init', '-q', '-b', 'work'],
+                     ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x']]:
+            subprocess.run(['git', '-C', str(self.root), *args], env=repo_env, check=True)
+        outside = tempfile.TemporaryDirectory()  # outside the repository, so its Git snapshot would differ
+        self.addCleanup(outside.cleanup)
+        host_dir = Path(outside.name)
+        self.config['agent']['cwd'] = str(host_dir)
+        self.write_config()
+        return host_dir
+
+    def test_host_and_caller_directories_may_differ(self):
+        for name in ['herdr', 'rex']:
+            with self.subTest(host=name):
+                if name == 'rex':
+                    self.env = self.rex_env()
+                self.configure('claude')
+                (self.root / 'calls.jsonl').unlink(missing_ok=True)
+                host_dir = self.host_elsewhere()
+                self.start(timeout=20)
+                request = json.loads((self.directory / 'request.json').read_text())
+                self.assertEqual(request['cwd'], str(host_dir.resolve()))
+                self.assertEqual(request['work_cwd'], str(self.root.resolve()))
+                self.assertEqual(request['git']['branch'], 'work')
+                self.ready()
+                self.wait('restore_sent', limit=20)
+                self.assertEqual(len(self.calls()), 2)
+
+    def test_host_directory_change_stops_before_and_after_submission(self):
+        host_dir = self.host_elsewhere()
+        self.start()
+        self.config['agent']['cwd'] = str(self.root)  # even moving to the caller's directory is a change
+        self.write_config()
+        self.ready()
+        state = self.wait('blocked')
+        self.assertEqual(state['error'], 'agent cwd changed')
+        self.assertTrue(state['lock_released'])
+        self.assertFalse(self.lock().exists())
+        self.assertEqual(self.calls(), [])
+
+        self.configure(mode='stall')  # /compact is submitted and no completion ever appears
+        self.config['agent']['cwd'] = str(host_dir)
+        self.write_config()
+        self.start(timeout=20)
+        self.ready()
+        until = time.monotonic() + 10
+        while not self.calls() and time.monotonic() < until:
+            time.sleep(0.05)
+        time.sleep(0.2)  # let the fake host finish writing its own state
+        self.config = json.loads((self.root / 'config.json').read_text())
+        self.config['agent']['cwd'] = str(self.root)
+        self.write_config()
+        state = self.assert_lock_kept()
+        self.assertEqual(state['error'], 'agent cwd changed')
+        self.assertEqual(len(self.calls()), 1)
+        self.lock().rmdir()  # Test-fixture cleanup only.
+
     def test_native_composer_snapshots(self):
         sys.path.insert(0, str(SCRIPT.parent))
         from compact import empty_composer
