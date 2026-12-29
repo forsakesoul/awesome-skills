@@ -19,6 +19,19 @@ class Pages(unittest.TestCase):
         for name in skills:
             self.assertIn(f"--skill {name}", page)
 
+    def test_each_readme_links_to_one_install_command_per_skill(self):
+        skills = {p.parent.name for p in ROOT.glob("*/SKILL.md")}
+        for suffix in ("", ".zh-CN"):
+            readme = (ROOT / f"README{suffix}.md").read_text()
+            path = f"docs/install{suffix}.md"
+            guide = (ROOT / path).read_text()
+            with self.subTest(guide=path):
+                self.assertCountEqual(re.findall(r"^### (.+)$", guide, re.M), skills)
+                for name in skills:
+                    row = next(line for line in readme.splitlines() if line.startswith(f"| [`{name}`]"))
+                    self.assertIn(f"]({path}#{name})", row)
+                    self.assertIn(f"### {name}\n\n```bash\n{build_pages.INSTALL} -g --skill {name}\n```", guide)
+
     def test_catalog_anchors_and_install_commands_cover_both_languages(self):
         page = build_pages.page()
         self.assertNotIn("1 skills", page)

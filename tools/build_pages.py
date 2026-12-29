@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build docs/index.html (GitHub Pages) from the README skill tables.
 
-The README tables are the single source of truth: add a skill there and rerun this script.
+The README tables in both languages are the single source of truth: update both and rerun this script.
 `--check` exits non-zero when docs/index.html is out of date instead of writing it.
 """
 import html
@@ -15,7 +15,7 @@ OUT = ROOT / "docs/index.html"
 REPO = "https://github.com/forsakesoul/awesome-skills"
 INSTALL = "npx skills add forsakesoul/awesome-skills"
 
-CATEGORY = {"Media": "媒体", "Workflow": "工作流", "Productivity": "效率", "Knowledge": "知识", "Design": "设计"}
+CATEGORY = {"Media": "媒体", "Workflow": "开发工作流", "Productivity": "效率", "Knowledge": "知识", "Design": "设计"}
 
 T = {
     "en": dict(
@@ -23,8 +23,8 @@ T = {
         h1a="Curated agent skills,", h1b="ready to install", h1c=".",
         lead="Original and collected skills for AI coding agents. Each one is a folder with a SKILL.md; the agent reads its description and invokes it when your request matches.",
         cta_install="Install", cta_browse="Browse skills",
-        steps_h="Install in three steps",
-        s1="Install every skill for all your agents (user level, available in every project):",
+        steps_h="Installation options",
+        s1="Choose skills and agents interactively for all projects:",
         s2="Or pick one skill and one agent, non-interactively:",
         s3="Start a new agent session so it picks up the new skills. Update or remove them later with <code>npx skills update -g</code> / <code>npx skills remove &lt;name&gt; -g</code>.",
         catalog_h="The toolkit", catalog_intro="Pick a task, find a skill, and take just what you need.",
@@ -33,7 +33,7 @@ T = {
         what_h="What's a skill?",
         what_p="A skill is a directory with a <code>SKILL.md</code>: YAML frontmatter with a <code>name</code> and a <code>description</code>, plus optional scripts and references. The description tells the agent when to reach for it, so you just ask in your own words.",
         contrib_h="Contributing",
-        contrib_p="One skill per top-level directory, a portable <code>SKILL.md</code>, a row in the README table, and a clean-checkout smoke test. Collected skills keep their original license and attribution.",
+        contrib_p="One skill per top-level directory, a portable <code>SKILL.md</code>, an entry in both READMEs and installation guides, and a clean-checkout smoke test. Collected skills keep their original license and attribution.",
         footer="MIT License · Skills authored by others keep their original terms",
         copy="Copy", copied="Copied", count="{n} skills"),
     "zh": dict(
@@ -41,8 +41,8 @@ T = {
         h1a="精选的 agent skill，", h1b="装上就能用", h1c="。",
         lead="自制与社区收录的 AI 编码 agent skill。每个 skill 是一个带 SKILL.md 的目录，agent 读它的描述，在你的需求匹配时自动调用。",
         cta_install="安装", cta_browse="浏览 skill",
-        steps_h="三步装好",
-        s1="为所有 agent 安装全部 skill（用户级，所有项目可用）：",
+        steps_h="安装方式",
+        s1="交互选择 skill 和助手，安装后所有项目可用：",
         s2="或者只装某一个 skill 到指定 agent，免交互：",
         s3="新开一个 agent 会话，让它加载新的 skill。之后用 <code>npx skills update -g</code> 更新、<code>npx skills remove &lt;name&gt; -g</code> 移除。",
         catalog_h="随船工具箱", catalog_intro="从手头的事出发，找到需要的 skill，再单独带走。",
@@ -51,20 +51,21 @@ T = {
         what_h="什么是 skill？",
         what_p="skill 是一个带 <code>SKILL.md</code> 的目录：YAML 前置元数据里写 <code>name</code> 和 <code>description</code>，可附带脚本和参考资料。description 告诉 agent 什么时候该用它，你只需用自己的话提需求。",
         contrib_h="参与贡献",
-        contrib_p="每个 skill 一个顶层目录，SKILL.md 路径可移植，在 README 表格里登记一行，并从干净的检出跑通冒烟测试。收录他人的 skill 保留原许可与署名。",
+        contrib_p="每个 skill 一个顶层目录，SKILL.md 路径可移植，在中英文首页和安装指南中各登记一次，并从干净的检出跑通冒烟测试。收录他人的 skill 保留原许可与署名。",
         footer="MIT 许可证 · 收录的 skill 遵循其原作者的许可",
         copy="复制", copied="已复制", count="{n} 个 skill"),
 }
 
 
-def skills_from_readme():
+def skills_from_readme(lang="en"):
     """[(category, [(name, description_markdown)])] in README order."""
-    text = (ROOT / "README.md").read_text()
-    body = text.split("## Skills in this repo", 1)[1].split("\n## ", 1)[0]
+    filename, heading = ("README.md", "Skills in this repo") if lang == "en" else ("README.zh-CN.md", "技能目录")
+    text = (ROOT / filename).read_text()
+    body = text.split(f"## {heading}", 1)[1].split("\n## ", 1)[0]
     cats = []
     for block in re.split(r"^### ", body, flags=re.M)[1:]:
         title, rest = block.split("\n", 1)
-        rows = re.findall(r"^\| \[`([^`]+)`\]\(\./[^)]+\) \| (.+?) \|\s*$", rest, flags=re.M)
+        rows = re.findall(r"^\| \[`([^`]+)`\]\(\./[^)]+\) \| ([^|]+?) \| [^|]+ \|\s*$", rest, flags=re.M)
         if rows:
             cats.append((title.strip(), rows))
     return cats
@@ -137,6 +138,12 @@ def section(lang, cats):
 
 def page():
     cats = skills_from_readme()
+    chinese = skills_from_readme("zh")
+    expected = [(CATEGORY[cat], [name for name, _ in rows]) for cat, rows in cats]
+    if expected != [(cat, [name for name, _ in rows]) for cat, rows in chinese]:
+        raise ValueError("README categories and skill names must match in both languages")
+    # Keep the English category keys for stable fragment IDs in both languages.
+    localized = [(cat, rows) for (cat, _), (_, rows) in zip(cats, chinese)]
     css = (ROOT / "tools/pages.css").read_text()
     copy_txt = json.dumps({l: [T[l]["copy"], T[l]["copied"]] for l in T}, ensure_ascii=False)
     fonts = "family=ZCOOL+KuaiLe&family=Permanent+Marker&family=Noto+Sans+SC:wght@400;700&family=JetBrains+Mono:wght@400;700"
@@ -158,7 +165,7 @@ def page():
     <span class="langs" role="group" aria-label="Language"><button type="button" data-set="en">EN</button><button type="button" data-set="zh">中</button></span>
   </nav>
 </div></div>
-<main>{section('en', cats)}{section('zh', cats)}</main>
+<main>{section('en', cats)}{section('zh', localized)}</main>
 <script>
 const COPY = {copy_txt}, langs = ["en", "zh"];
 let cur = "en";
