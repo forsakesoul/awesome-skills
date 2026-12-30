@@ -8,7 +8,7 @@
 
 **Install individual skills for Codex and Claude Code, from code review to video compression.**
 
-[Browse skills](#skills-in-this-repo) · [Install one](#install-a-skill) · [Quick start](#quick-start) · [Website](https://forsakesoul.github.io/awesome-skills/)
+[Browse skills](#skills-in-this-repo) · [Install one](#install-a-skill) · [Quick start](#quick-start) · [Website](https://skills.forsakesoul.cc/#en)
 
 </div>
 

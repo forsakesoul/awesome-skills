@@ -151,6 +151,9 @@ def page():
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="canonical" href="https://skills.forsakesoul.cc/">
+<script>location.replace("https://skills.forsakesoul.cc/" + location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0;url=https://skills.forsakesoul.cc/"></noscript>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>awesome-skills — curated AI agent skills</title>
 <meta name="description" content="Original and collected skills for AI coding agents, installable with npx skills.">

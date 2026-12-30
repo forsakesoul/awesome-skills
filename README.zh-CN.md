@@ -8,7 +8,7 @@
 
 **从审查代码到压缩演示视频，给你的编程助手按需装一个 skill。**
 
-[浏览全部](#技能目录) · [单独安装](#安装) · [快速上手](#快速上手) · [网站](https://forsakesoul.github.io/awesome-skills/#zh)
+[浏览全部](#技能目录) · [单独安装](#安装) · [快速上手](#快速上手) · [网站](https://skills.forsakesoul.cc/#zh)
 
 </div>
 
