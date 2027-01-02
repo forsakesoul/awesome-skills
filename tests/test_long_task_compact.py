@@ -461,6 +461,66 @@ class AutoCompact(unittest.TestCase):
         self.assertIn('new user input', self.wait('blocked')['error'])
         self.assertEqual(self.calls(), [])
 
+    def test_large_codex_automatic_compaction_survives_more_large_records(self):
+        self.start(timeout=8)
+        self.append({'type': 'compacted', 'timestamp': datetime.now(timezone.utc).isoformat(),
+                     'payload': {'replacement_history': ['x' * (3 * 1024 * 1024)]}})
+        self.append({'type': 'world_state', 'timestamp': datetime.now(timezone.utc).isoformat(),
+                     'payload': {'snapshot': 'y' * (3 * 1024 * 1024)}})
+        self.ready()
+        self.wait('restore_sent')
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn('LONG_TASK_RESTORE', self.calls()[0][-1])
+
+    def test_large_codex_old_record_with_future_timestamp_is_not_reused(self):
+        # Clock skew makes the timestamp alone insufficient. The old record also
+        # exceeds the pre-request tail used to collect previous event hashes.
+        self.append({'type': 'compacted', 'timestamp': '2099-01-01T00:00:00Z',
+                     'payload': {'message': 'x' * (3 * 1024 * 1024)}})
+        self.start()
+        self.ready()
+        self.wait('restore_sent')
+        self.assertEqual([call[-1] for call in self.calls()[:-1]], ['/compact'])
+        self.assertIn('LONG_TASK_RESTORE', self.calls()[-1][-1])
+
+    def test_large_codex_split_utf8_record_requires_complete_evidence(self):
+        import runpy
+        compact = runpy.run_path(str(SCRIPT))
+        start = self.native.stat().st_size
+        event = {'type': 'compacted', 'timestamp': datetime.now(timezone.utc).isoformat(),
+                 'payload': {'message': 'x' * (3 * 1024 * 1024) + '完成'}}
+        data = json.dumps(event, ensure_ascii=False).encode()
+        cut = data.index('完'.encode()) + 1
+        with self.native.open('ab') as out:
+            out.write(data[:cut])
+            out.flush()
+            self.assertEqual(compact['tail'](self.native, start), [])
+            out.write(data[cut:] + b'\n')
+        self.assertEqual(compact['tail'](self.native, start), [event])
+
+    def test_large_codex_truncation_after_submission_keeps_lock(self):
+        self.configure(mode='stall')
+        self.append({'type': 'world_state', 'payload': {'snapshot': 'x' * (3 * 1024 * 1024)}})
+        self.start(timeout=6)
+        self.ready()
+        self.wait('waiting_compaction')
+        self.native.write_text('')
+        state = self.assert_lock_kept()
+        self.assertIn('transcript truncated', state['error'])
+        self.assertEqual([call[-1] for call in self.calls()], ['/compact'])
+
+    def test_large_codex_cancel_after_submission_prevents_restore(self):
+        self.configure(mode='stall')
+        self.start(timeout=6)
+        self.ready()
+        self.wait('waiting_compaction')
+        self.append(self.message('user', 'cancel'))
+        self.append({'type': 'compacted', 'timestamp': datetime.now(timezone.utc).isoformat(),
+                     'payload': {'message': 'x' * (3 * 1024 * 1024)}})
+        state = self.assert_lock_kept()
+        self.assertIn('new user input', state['error'])
+        self.assertEqual([call[-1] for call in self.calls()], ['/compact'])
+
     def test_fresh_automatic_compaction_is_reused(self):
         self.start()
         self.append({'type': 'compacted', 'timestamp': datetime.now(timezone.utc).isoformat(), 'payload': {'message': 'automatic'}})
