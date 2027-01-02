@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>纸张阅读示例 · 示例手记</title>
+<link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<a class="skip to-list" href="#list">跳到正文</a><a class="skip to-post" href="#post">跳到正文</a>
+<svg class="defs" aria-hidden="true"><filter id="wob" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter></svg>
+<header><div class="w">
+<a class="brand" href="#list"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 4h17v24H8z"/><path d="M5 9h6M5 16h6M5 23h6M15 11h6M15 16h5"/></svg><span>示例手记</span></a>
+<nav aria-label="主导航"><a href="#list">文章</a><a href="#post">示例正文</a></nav>
+<button type="button" class="lamp" data-lamp hidden aria-label="夜间台灯" aria-pressed="false"><svg viewBox="0 0 64 56" aria-hidden="true"><path class="ray" d="M6 46l-4 5M17 50l-1 6M29 49l3 6"/><path class="beam" d="M5 39 33 31 40 56H-4z"/><path d="M52 52V30L38 12 24 17"/><path d="M42 52h20"/><circle class="jt" cx="52" cy="30" r="2.6"/><circle class="jt" cx="38" cy="12" r="2.6"/><path class="bulb" d="M12 37a7.5 7.5 0 0 0 14-4z"/><path class="shade" d="M15 20c6-5 11-5 14-2l6 13L5 40C5 31 9 24 15 20z"/></svg></button>
+</div></header>
+<main id="main">
+
+<section id="list" class="w blog" aria-label="文章列表">
+<div class="sheet note-b">
+<h1>手记</h1>
+<p class="intro">这是一个示例博客，文章、日期和数字都是虚构的。</p>
+<fieldset class="chips" aria-label="文章分类"><label><input type="radio" name="tag" value="all" checked><span>全部</span></label><label><input type="radio" name="tag" value="writing"><span>写作</span></label><label><input type="radio" name="tag" value="tools"><span>工具</span></label></fieldset>
+<ul class="posts">
+<li data-tag="writing"><a href="#post"><time datetime="2030-03-14">03.14<small>2030</small></time><div><h2>把一件事写清楚之前，先列出读者会在哪里停下来</h2><p>用一篇虚构的文章展示标题、引用、表格和代码。</p><small>写作　6 分钟阅读</small></div></a></li>
+<li data-tag="tools"><a href="#post"><time datetime="2030-02-02">02.02<small>2030</small></time><div><h2>给重复的步骤写一个小脚本</h2><p>从第三次手动操作开始，记下每一步。</p><small>工具　3 分钟阅读</small></div></a></li>
+<li data-tag="writing"><a href="#post"><time datetime="2030-01-08">01.08<small>2030</small></time><div><h2>周末整理笔记</h2><p>删掉过期的，给剩下的补上日期。</p><small>写作　2 分钟阅读</small></div></a></li>
+</ul>
+</div>
+<div class="scrap" aria-hidden="true">
+<div><div class="sheet grid"><i class="tape"></i><h3>今天写什么</h3><p>先写读者能验证的那一句，再补过程。</p></div></div>
+<div><div class="sheet yellow"><i class="pin"></i><h3>发布前</h3><p>标题读一遍，链接点一遍，代码跑一遍。</p></div></div>
+</div>
+</section>
+
+<div id="post" class="desk">
+<div class="gut"><div class="g-a"><div class="sheet grid"><i class="tape"></i><h3>页边便签</h3>
+<svg class="dood" viewBox="0 0 180 90" aria-hidden="true"><path d="M12 24h52v40H12zM116 24h52v40h-52z"/><path class="a" d="M68 44h42M100 36l10 8-10 8"/><text x="38" y="49" font-size="15" text-anchor="middle">草稿</text><text x="142" y="49" font-size="15" text-anchor="middle">定稿</text></svg>
+<p>这里放一张和正文有关的小图或算式，没有就留空。</p></div></div></div>
+
+<article class="art sheet" data-read><i class="tape"></i><i class="tape r g"></i>
+<div class="pen" aria-hidden="true"><div><svg class="ln" viewBox="0 0 12 500" preserveAspectRatio="none"><path d="M6 0c3 30-3 52 0 84s3 50 0 82-3 54 0 86 3 50 0 84-3 52 0 82 1 56 0 82"/></svg><div class="tip"><svg viewBox="0 0 110 26"><path d="M0 13 19 5v16z" fill="#eecf9f"/><path d="M0 13l7-3v6z" fill="#2b2622"/><path d="M19 5h66v16H19z" fill="#e2b13c"/><path d="M19 5h66v5H19z" fill="#f0cb6b"/><path d="M19 16h66v5H19z" fill="#c8932a"/><path d="M85 5h9v16h-9z" fill="#b9bcbb"/><path d="M88 5v16M91 5v16" stroke="#8b8f8e"/><path d="M94 5h9c4 0 5 3 5 8s-1 8-5 8h-9z" fill="#d98475"/></svg><b>0%</b></div></div></div>
+<p class="m"><a class="back" href="#list">手记</a></p>
+<h1>把一件事写清楚之前，先列出读者会在哪里停下来</h1>
+<p class="lede">用一篇虚构的文章展示纸张变体里的标题、引用、列表、表格、图片和代码。</p>
+<div class="meta"><p class="m"><b>示例作者</b>　<time datetime="2030-03-14">2030-03-14</time>　写作　6 分钟阅读</p>
+<fieldset class="size" aria-label="正文字号"><legend>字号</legend><label><input type="radio" name="reading-size" value="small"><span>小</span></label><label><input type="radio" name="reading-size" value="medium" checked><span>中</span></label><label><input type="radio" name="reading-size" value="large"><span>大</span></label></fieldset>
+<svg class="stamp" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56"/><circle cx="60" cy="60" r="51"/><circle cx="60" cy="60" r="34"/><text x="60" y="56" font-size="15" text-anchor="middle">2030</text><text x="60" y="76" font-size="20" text-anchor="middle">03.14</text><path d="M26 82l5 4M94 82l-5 4M42 97l3-5M78 97l-3-5M60 101v-5M40 24l3 5M60 18v5M80 24l-3 5"/></svg></div>
+<details class="contents toc"><summary>本文目录</summary><ol><li><a href="#s1">先找停顿的地方</a></li><li><a href="#s2">把检查写成命令</a></li><li><a href="#s3">发布前再读一遍</a></li></ol></details>
+<p>读者停下来，多半是因为遇到了没解释的词、跳过的步骤，或者一个不知道怎么核对的结论。动笔前把这些地方列出来，正文就有了顺序。行内代码像 <code>git diff --check</code> 这样排，链接像<a href="#s2">下一节</a>这样排。</p>
+
+<h2 id="s1">先找停顿的地方</h2>
+<p>拿一个没做过这件事的人当读者，顺着步骤走一遍。</p>
+<h3>无序清单</h3>
+<ul><li>哪个词第一次出现时没有解释。</li><li>哪一步默认读者已经装好了什么。</li><li>哪个结论给不出验证办法。</li></ul>
+<h3>有序步骤</h3>
+<ol><li>写下读者最后要做成的事。</li><li>倒着列出每一步需要的东西。</li><li>删掉和这件事无关的段落。</li></ol>
+<blockquote><p>一个结论后面跟着核对它的办法，读者才敢照做。</p></blockquote>
+
+<h2 id="s2">把检查写成命令</h2>
+<p>能用命令回答的问题，就把命令放进正文。复制按钮在代码块右上角。</p>
+<pre tabindex="0"><code><span class="comment"># 找出超过 80 个字符的行，并按文件分组显示</span>
+<span class="keyword">grep</span> -rn <span class="string">'.\{81,\}'</span> docs/ --include=<span class="string">'*.md'</span> | awk -F: <span class="string">'{ count[$1]++ } END { for (file in count) print count[file], file }'</span> | sort -rn</code></pre>
+<p>下面这段以空行开头，复制时要原样保留：</p>
+<pre tabindex="0"><code>
+
+title: 示例
+draft: false</code></pre>
+<div><table><thead><tr><th>检查项</th><th>办法</th><th>通过标准</th></tr></thead><tbody><tr><td>链接</td><td>逐个点开</td><td>没有 404</td></tr><tr><td>代码</td><td>在干净目录里运行</td><td>输出和正文一致</td></tr><tr><td>术语</td><td>搜索第一次出现处</td><td>当场解释过</td></tr></tbody></table></div>
+
+<h2 id="s3">发布前再读一遍</h2>
+<figure><img src="paper/figure.svg" width="480" height="180" alt="示意图：草稿经过检查后成为定稿"><figcaption>图片按正文宽度缩放。</figcaption></figure>
+<hr>
+<p>最后用手机看一遍。长代码应当在自己的框里横向滚动，页面本身不动。</p>
+<aside class="more"><h2>继续阅读</h2><ul><li><a href="#post"><b>给重复的步骤写一个小脚本</b><small>从第三次手动操作开始，记下每一步。</small></a></li></ul><a class="back" href="#post">回到顶部 ↑</a></aside>
+</article>
+
+<nav class="card toc side" aria-label="本文目录"><div class="sheet"><i class="pin"></i><h2>本文目录</h2><a href="#s1">先找停顿的地方</a><a href="#s2">把检查写成命令</a><a href="#s3">发布前再读一遍</a></div></nav>
+<button type="button" class="tocb" hidden aria-haspopup="dialog">目录 <b>0%</b></button>
+</div>
+</main>
+<footer><div class="w"><p class="m">纸张阅读变体示例。手写体按 SIL OFL 1.1 分发，见 <a href="paper/OFL.txt">paper/OFL.txt</a>。</p></div></footer>
+<script>
+(() => {
+  const root = document.documentElement;
+  const store = (key, value) => { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch {} };
+
+  // 1. 夜间台灯：没选过就跟随系统
+  const lamp = document.querySelector('[data-lamp]');
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const theme = () => {
+    const saved = store('paper-theme');
+    const dark = saved ? saved === 'dark' : system.matches;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    lamp.setAttribute('aria-pressed', String(dark));
+  };
+  lamp.hidden = false;
+  lamp.onclick = () => { store('paper-theme', root.dataset.theme === 'dark' ? 'light' : 'dark'); theme(); };
+  system.addEventListener('change', theme);
+  theme();
+  for (const input of document.querySelectorAll('[name=reading-size]')) {
+    if (store('paper-size') === input.value) input.checked = true;
+    input.addEventListener('change', () => store('paper-size', input.value));
+  }
+
+  // 2. 铅笔进度与目录高亮
+  const sheet = document.querySelector('[data-read]');
+  const button = document.querySelector('.tocb');
+  const links = [...document.querySelectorAll('.card.toc a')];
+  const heads = links.map(a => document.getElementById(a.hash.slice(1)));
+  const update = () => {
+    const box = sheet.getBoundingClientRect();
+    if (!box.height) { button.hidden = true; return; }
+    const run = box.bottom - box.top - innerHeight * .75;
+    const done = run > 0 ? Math.min(1, Math.max(0, (90 - box.top) / run)) : 1;
+    root.style.setProperty('--p', done.toFixed(4));
+    for (const label of document.querySelectorAll('.tip b, .tocb b')) label.textContent = Math.round(done * 100) + '%';
+    button.hidden = box.top > innerHeight * -.15 || box.bottom < innerHeight * .6;
+    let active = 0;
+    heads.forEach((head, i) => { if (head.getBoundingClientRect().top < innerHeight * .35) active = i; });
+    if (done === 1 && scrollY > 50) active = heads.length - 1;
+    links.forEach((a, i) => { if (i === active) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+  };
+  addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update);
+  addEventListener('hashchange', update);
+  new ResizeObserver(update).observe(sheet);
+  update();
+
+  // 3. 手机目录
+  button.onclick = () => {
+    const dialog = document.createElement('dialog'), head = document.createElement('div'), title = document.createElement('h2');
+    const close = document.createElement('button'), list = document.createElement('nav');
+    head.className = 'hd'; list.className = 'toc';
+    title.textContent = '本文目录'; list.setAttribute('aria-label', title.textContent);
+    close.type = 'button'; close.textContent = '关闭';
+    list.append(...links.map(a => a.cloneNode(true)));
+    head.append(title, close); dialog.append(head, list); document.body.append(dialog);
+    let followed = false;
+    close.onclick = () => dialog.close();
+    list.onclick = event => { if (event.target.closest('a')) { followed = true; dialog.close(); } };
+    dialog.onclose = () => { dialog.remove(); if (!followed) button.focus({ preventScroll: true }); };
+    dialog.showModal();
+    list.querySelector('[aria-current]')?.focus();
+  };
+
+  // 4. 复制代码：按钮放在 pre 旁边，复制内容就是 pre 的原文
+  const svg = shape => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + shape + '</svg>';
+  const icons = { copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'), done: svg('<path d="M5 13l4 4L19 7"/>'), failed: svg('<path d="M7 7l10 10M17 7L7 17"/>') };
+  const words = { done: '已复制', failed: '复制失败，请选中代码手动复制' };
+  for (const pre of document.querySelectorAll('.art pre')) {
+    const box = document.createElement('div'), copy = document.createElement('button'), note = document.createElement('span');
+    let timer;
+    const show = state => { box.dataset.state = state; copy.innerHTML = icons[state]; note.textContent = words[state] ?? ''; };
+    box.className = 'code-box'; copy.type = 'button'; copy.className = 'copy-code'; copy.setAttribute('aria-label', '复制代码');
+    note.className = 'copy-note'; note.setAttribute('role', 'status');
+    show('copy');
+    copy.onclick = async () => {
+      clearTimeout(timer); show('copy');
+      let state = 'done';
+      try { await navigator.clipboard.writeText(pre.textContent); } catch { state = 'failed'; }
+      clearTimeout(timer); show(state);
+      timer = setTimeout(() => show('copy'), state === 'done' ? 1800 : 6000);
+    };
+    pre.before(box);
+    box.append(copy, pre, note);
+  }
+})();
+</script>
+</body>
+</html>

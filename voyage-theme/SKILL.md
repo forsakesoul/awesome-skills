@@ -1,6 +1,6 @@
 ---
 name: voyage-theme
-description: 为项目主页、文档与知识库应用使用航海手账主题；用户提到航海手账、voyage 或参考 Nakama 风格时使用。
+description: 为项目主页、文档与知识库应用使用航海手账主题，个人博客与长文另有纸张阅读变体；用户提到航海手账、voyage、纸张或手绘博客风格，或参考 Nakama 风格时使用。
 ---
 
 # 航海手账主题
@@ -11,8 +11,11 @@ description: 为项目主页、文档与知识库应用使用航海手账主题�
 
 - 项目主页或落地页：先读 [assets/voyage.css](assets/voyage.css) 与 [assets/skeleton.html](assets/skeleton.html)，复用主题 token 和需要的组件。
 - 文档或阅读应用：先读 [assets/reading.css](assets/reading.css)，用于三栏目录、阅读纸页、页内目录、搜索与移动抽屉。它是应用样式适配参考，按现有组件挂载类名；不会替应用创建导航或状态。
+- 个人博客与长文：先读 [assets/paper.css](assets/paper.css) 与 [assets/paper.html](assets/paper.html)（断网双击即可预览列表和文章两个视图），见下文“纸张阅读变体”。
 
 `voyage.css` 是基础主题来源，`reading.css` 是阅读场景变体。消费项目保留各自的布局与行为；更新主题时按实际使用的变体同步，保留业务特有样式。
+
+三套样式**只选一套加载**。没有特别说明时用 `voyage.css` 或 `reading.css` 的羊皮纸与深海蓝；用户要纸张、手账或手绘博客的样子时才用 `paper.css`。`paper.css` 与另两套有同名变量（`--card`、`--link`、`--paper`、`--muted`、`--code-bg`）和同名类（如 `.brand`），含义不同，混载会互相覆盖。
 
 ## 视觉约定
 
@@ -28,6 +31,33 @@ description: 为项目主页、文档与知识库应用使用航海手账主题�
 字体可在 HTML head 通过 Google Fonts 加载：`ZCOOL+KuaiLe`、`Permanent+Marker`、`Noto+Sans+SC:wght@400;500;600;700`、`JetBrains+Mono:wght@400;600`，使用 `display=swap`。网络不可达时仍应可读。
 
 阅读变体在 1536 / 1920 / 2400px 视口将纸页上限扩展为 1040 / 1200 / 1440px，2K 同时扩展侧栏；代码与表格使用纸页宽度，窄屏在各自容器内横向滚动。
+
+## 纸张阅读变体
+
+下面只适用于 `paper.css`，上表的颜色和字体不适用。
+
+| 元素 | 浅色 | 夜间 |
+| --- | --- | --- |
+| 纸／卡片 | `#f8f3e6`／`#fdfaf1` | `#2d2822`／`#35302a` |
+| 墨／次要文字 | `#2a2622`／`#665c50` | `#f1e8d8`／`#bfb19e` |
+| 链接／锈红 | `#2b4a7d`／`#a3412a` | `#a9c6f0`／`#f0a183` |
+| 黄便签／牛皮纸 | `#f8e8a6`／`#d6b382` | `#4a3f22`／`#55432d` |
+
+- 软木板底上放撕边页眉和纸张。手写字只用于文章大标题、站名、导航、分类、便签；正文和**文章内的二、三级标题用系统黑体**。
+- 牛皮纸上的文字和链接一律用墨色，强调红用 `#7c2513`；浅色下次要文字、锈红和链接在牛皮纸上对比度不够。
+- 文章页三栏：左侧便签、正文、右侧目录。1379px 以下收起左栏，1129px 以下收起目录栏并改用折叠目录和右下角按钮，800px 以下铅笔进度移到页眉下沿。
+- 夜间写 `.dark` 或 `data-theme="dark"` 都可以。
+- 字号、分类筛选靠 CSS 完成；脚本只做台灯、铅笔进度与目录高亮、手机目录、复制代码四件事（台灯和字号的选择顺带记在 localStorage）。关掉脚本仍能读完全文。
+
+### 移植
+
+1. 复制 `paper.css` 和整个 `assets/paper/`，两者相对位置不变。
+2. 按 `paper.html` 取需要的结构；线稿和铅笔依赖页面里的 `<filter id="wob">`，漏掉后不显示。
+3. 删掉 `paper.css` 里“示例页的列表与文章两个视图”那一段，并改掉分类筛选里写死的分类值。
+4. 站点用严格 CSP 时，把内联脚本按哈希或外链放行；进度用 `style.setProperty` 写入，页面上没有行内 `style`；撕边内联在 CSS 里，`img-src` 要放行 `data:`，只走 HTTP 的站点也可改回 `url(paper/torn.svg)`。
+5. 换成自己的文案后按 [assets/paper/README.md](assets/paper/README.md) 重裁字体，否则缺的字会用系统字体显示。
+
+`site-hand.woff2` 按 SIL OFL 1.1 分发（全文在 `assets/paper/OFL.txt`），不适用仓库的 MIT。
 
 ## 使用与核验
 
