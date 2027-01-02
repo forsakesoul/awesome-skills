@@ -284,14 +284,19 @@ def agent(pane):
     return value, identity
 
 
-def tail(path):
-    # shortcut: evidence must fit in a 2 MiB tail; use a streaming cursor if larger records become common.
+def tail(path, start=None):
     with path.open('rb') as source:
         size = source.seek(0, 2)
-        offset = max(0, size - 2 * 1024 * 1024)
-        source.seek(offset)
-        if offset:
-            source.readline()
+        if start is None:
+            offset = max(0, size - 2 * 1024 * 1024)
+            source.seek(offset)
+            if offset:
+                source.readline()
+        else:
+            # Codex replacement_history can exceed the entire tail. Keep the request
+            # boundary fixed so a large event cannot hide earlier cancellation either.
+            require(size >= start, 'transcript truncated during compaction')
+            source.seek(start)
         records = []
         for line in source:
             try:
@@ -502,12 +507,14 @@ def start(args):
     directory = secure_dir(root / request_id)
     try:
         save(directory / 'capsule.json', capsule)
+        # Capture the append position before the request timestamp or any controller work.
+        transcript_start = Path(native).stat().st_size if identity['agent'] == 'codex' else None
         tail_records = tail(Path(native))
         # The host may keep reporting its own directory after the session moves (e.g. into a git worktree):
         # 'cwd' detects a host change during compaction, 'work_cwd' is the repository being worked on.
         request = {'id': request_id, 'identity': identity, 'cwd': str(Path(current['cwd']).resolve()),
                    'work_cwd': str(Path.cwd().resolve()),
-                   'transcript': native, 'capsule_sha256': digest(raw),
+                   'transcript': native, 'transcript_start': transcript_start, 'capsule_sha256': digest(raw),
                    'created_at': time.time(), 'timeout': args.timeout,
                    'ready_marker': 'LONG_TASK_READY:' + request_id, 'lock': str(lock),
                    'git': git_snapshot(str(Path.cwd())),
@@ -562,7 +569,8 @@ def run(args):
             prev_step = request.get('previous_step_index', -1)
             records = [r for r in tail(native) if isinstance(r.get('step_index'), int) and r['step_index'] > prev_step]
         else:
-            records = [r for r in tail(native) if record_time(r) >= request['created_at']]
+            records = [r for r in tail(native, request.get('transcript_start'))
+                       if record_time(r) >= request['created_at']]
         for record in records:
             user, _ = messages(record, kind)
             require(not user.strip() or user.strip() == '/compact', 'new user input arrived; recovery requires reconciliation')

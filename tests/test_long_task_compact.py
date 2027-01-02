@@ -59,6 +59,8 @@ elif args[:2] == ['agent', 'prompt']:
                          'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                          'input_tokens': 12000, 'cache_read_tokens': 300000, 'output_tokens': 500, 'content': 'summary'}
             else: event = {'type': 'system', 'subtype': 'compact_boundary', 'sessionId': 'session-test', 'compactMetadata': {'trigger': 'manual'}}
+            if mode == 'large_codex':
+                event['payload']['replacement_history'] = [{'text': 'x' * (6 * 1024 * 1024)}]
             if kind != 'agy':
                 event['timestamp'] = now
             with pathlib.Path(config['transcript']).open('a') as out:
@@ -437,6 +439,27 @@ class AutoCompact(unittest.TestCase):
         self.ready()
         self.wait('restore_sent')
         self.assertEqual(len(self.calls()), 2)
+
+    def test_large_codex_record_restores_once_and_releases_lock(self):
+        self.configure(mode='large_codex')
+        self.start(timeout=6)
+        self.ready()
+        self.wait('restore_sent')
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][-1], '/compact')
+        self.assertIn('LONG_TASK_RESTORE', calls[1][-1])
+        request = json.loads((self.directory / 'request.json').read_text())
+        self.assertFalse(Path(request['lock']).exists())
+
+    def test_large_codex_record_cannot_hide_intervening_input(self):
+        self.start()
+        self.append(self.message('user', 'cancel'))
+        self.append({'type': 'compacted', 'timestamp': datetime.now(timezone.utc).isoformat(),
+                     'payload': {'message': 'x' * (3 * 1024 * 1024)}})
+        self.ready()
+        self.assertIn('new user input', self.wait('blocked')['error'])
+        self.assertEqual(self.calls(), [])
 
     def test_fresh_automatic_compaction_is_reused(self):
         self.start()
